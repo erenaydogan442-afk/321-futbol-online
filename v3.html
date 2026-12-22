@@ -35,7 +35,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 <section id="account"><label>E-posta<input id="email" type="email"></label><label>Şifre<input id="password" type="password" minlength="6"></label><p><button id="login">Giriş yap</button> <button id="register">Hesap oluştur</button></p><label>Yeni hesap kullanıcı adı<input id="newName" maxlength="24"></label></section><section id="lobby" hidden>
   <label>Kullan&#305;c&#305; ad&#305;n <input id="nickname" maxlength="24" autocomplete="nickname" required></label>
   <p><button id="logout" class="subtle">Çıkış yap</button></p><p><button id="create" disabled>Oda kur</button></p>
-  <form id="join">
+  <p><label>Bot zorlu&#287;u<select id="botLevel"><option value="easy">Kolay</option><option value="normal" selected>Orta</option><option value="hard">Zor</option></select></label><button id="botStart" disabled>Botla oyna</button></p><form id="join">
     <label>Oda kodu <input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" required placeholder="&#214;rn. ABC123"></label>
     <button id="joinButton" class="subtle" disabled>Odaya gir</button>
   </form>
@@ -138,6 +138,7 @@ function listen(roomCode) {
 }
 
 function leaveRoom() {
+  bot = null; show("copy",true);
   stopRoom?.();
   stopRoom = null;
   room = null;
@@ -210,6 +211,7 @@ byId('copy').onclick = async () => {
 
 byId('pickForm').onsubmit = async event => {
   event.preventDefault();
+  if (bot) { botPick(); return; }
   if (!room || room.phase !== 'select' || !room.b || room[readyField(room)]) return;
   const selected = byId('team').value;
   if (!Object.hasOwn(teams,selected)) return;
@@ -232,6 +234,7 @@ byId('pickForm').onsubmit = async event => {
 
 byId('guessForm').onsubmit = async event => {
   event.preventDefault();
+  if (bot) { botGuess(); return; }
   if (!room || room.phase !== 'play' || !revealed || now() >= room.t + 23000 || byId('send').disabled) return;
   const input = byId('guess');
   const typed = normalize(input.value);
@@ -301,6 +304,7 @@ async function advance() {
 }
 
 function render() {
+  if (bot) { renderBot(); return; }
   if (!room) return;
   const ownSeat = seat(room);
   const phase = room.phase;
@@ -345,7 +349,67 @@ function render() {
 const common = new Set('silva santos souza sousa costa pereira rodrigues garcia gonzalez lopez martinez fernandez rodriguez yilmaz kaya demir celik yildiz aksoy ozturk arslan akkaya smith jones brown'.split(' '));
 function near(a,b){if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;if(a.length===b.length){const dif=[];for(let i=0;i<a.length;i++)if(a[i]!==b[i])dif.push(i);return dif.length===1||(dif.length===2&&dif[1]===dif[0]+1&&a[dif[0]]===b[dif[1]]&&a[dif[1]]===b[dif[0]]);}if(a.length>b.length)[a,b]=[b,a];let i=0;while(i<a.length&&a[i]===b[i])i++;return a.slice(i)===b.slice(i+1);}
 function matchAnswer(q,answers){if(!q||!answers)return null;const valid=Object.keys(answers).filter(k=>!common.has(k));if(common.has(q))return null;if(valid.includes(q))return q;const hits=valid.filter(k=>k.length>=4&&near(q,k));return new Set(hits.map(k=>answers[k])).size===1?hits[0]:null;}
-for(const id of ['continue','rematch'])byId(id).onclick=()=>changeRoom(r=>r&&['result','same','empty'].includes(r.phase)?{...r,[seat(r)==='a'?'nextA':'nextB']:true}:undefined).catch(e=>say(e.message));
+for(const id of ['continue','rematch'])byId(id).onclick=()=>bot ? botNext() : changeRoom(r=>r&&['result','same','empty'].includes(r.phase)?{...r,[seat(r)==='a'?'nextA':'nextB']:true}:undefined).catch(e=>say(e.message));
+
+let bot=null, botCatalog=null;
+const randomItem = a => a[Math.floor(Math.random()*a.length)];
+byId('botStart').onclick=async()=>{
+  const button=byId('botStart'); button.disabled=true; say('Bot hazirlaniyor...');
+  try {
+    if(!botCatalog) botCatalog=(await get(path('catalog/answers'))).val();
+    if(!botCatalog || !Object.keys(botCatalog).length) throw Error('Cevap katalogu bulunamadi.');
+    bot={level:byId('botLevel').value,x:0,y:0,totalA:0,totalB:0,round:1,phase:'select'};
+    show('lobby',false);show('game',true);show('copy',false);byId('roomCode').textContent='BOT';say('');renderBot();
+  } catch(e){say(e.message);} finally{button.disabled=false;}
+};
+function botPick(){
+  if(!bot || bot.phase!=='select')return;
+  const selected=byId('team').value;
+  if(!Object.hasOwn(teams,selected))return;
+  const candidates=Object.keys(teams).filter(id=>id!==selected && Object.keys(botCatalog[[id,selected].sort().join('_')]||{}).length);
+  if(!candidates.length){say('Bu takim icin ortak futbolcu bulunamadi. Baska takim sec.');return;}
+  const rival=randomItem(candidates);
+  bot.answers=botCatalog[[rival,selected].sort().join('_')];
+  bot.clubs=teams[selected]+' \u00d7 '+teams[rival];
+  const [chance,min,max]=({easy:[.55,10,19],normal:[.8,5,15],hard:[.97,2,8]})[bot.level];
+  bot.answerAt=Math.random()<chance?Date.now()+3000+1000*(min+Math.random()*(max-min)):Infinity;
+  bot.t=Date.now();bot.phase='play';byId('guess').value='';say('');renderBot();
+}
+function botFinish(winner,answer){
+  if(!bot||bot.phase!=='play')return;
+  bot.phase='result';bot.winner=winner;bot.answer=answer;
+  if(winner==='a' && ++bot.x===3)bot.totalA++;
+  if(winner==='b' && ++bot.y===3)bot.totalB++;
+  say('');renderBot();
+}
+function botTick(){
+  if(bot.phase!=='play')return;
+  const t=Date.now();
+  if(bot.answerAt<=t && bot.answerAt<bot.t+23000){const keys=Object.keys(bot.answers).filter(k=>!common.has(k));if(keys.length){botFinish('b',randomItem(keys));return;}}
+  if(t>=bot.t+23000)botFinish('',null);
+}
+function botGuess(){
+  botTick();if(!bot||bot.phase!=='play'||Date.now()<bot.t+3000)return;
+  const answer=matchAnswer(normalize(byId('guess').value),bot.answers);
+  if(answer)botFinish('a',answer);else say('Cevap kabul edilmedi. Tekrar dene!');
+}
+function botNext(){
+  if(!bot||bot.phase!=='result')return;
+  if(Math.max(bot.x,bot.y)>=3){bot.x=bot.y=0;bot.round=1;}else bot.round++;
+  bot.phase='select';bot.answers=null;bot.clubs='';bot.winner='';bot.answer=null;byId('team').value='';say('');renderBot();
+}
+function renderBot(){
+  if(!bot)return;botTick();
+  const b=bot, elapsed=Date.now()-b.t, countdown=b.phase==='play'&&elapsed<3000, active=b.phase==='play'&&!countdown, result=b.phase==='result', finished=Math.max(b.x,b.y)>=3;
+  byId('myName').textContent=accountName;byId('otherName').textContent='Bot';byId('mine').textContent=b.x;byId('other').textContent=b.y;byId('round').textContent=b.round+'. tur';
+  show('pickForm',b.phase==='select');show('guessForm',active);show('count',countdown);show('clock',active);show('clubs',!!b.clubs&&!countdown);byId('clubs').textContent=b.clubs||'';
+  if(countdown)byId('count').textContent=Math.ceil((3000-elapsed)/1000);if(active)byId('clock').textContent=Math.max(0,Math.ceil((23000-elapsed)/1000));
+  byId('status').textContent=b.phase==='select'?'Tak\u0131m\u0131n\u0131 se\u00e7.':result?(b.winner==='a'?(finished?'Ma\u00e7\u0131 kazand\u0131n!':'Turu kazand\u0131n!'):b.winner==='b'?(finished?'Bot ma\u00e7\u0131 kazand\u0131.':'Bot turu kazand\u0131.'):'S\u00fcre doldu. Puan yok.') : '';
+  show('continue',result&&!finished);show('rematch',result&&finished);byId('continue').disabled=byId('rematch').disabled=false;
+  byId('answers').textContent=result?(b.answer?'Do\u011fru cevap: '+b.answers[b.answer]:'Ortak futbolcular: '+[...new Set(Object.values(b.answers))].sort().join(', ')):'';
+  byId('total').textContent='Toplam ma\u00e7 skoru: '+b.totalA+' \u2013 '+b.totalB;
+}
+
 async function init(){
  const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getDatabase(app);await auth.authStateReady();
  byId('logout').onclick=async()=>{leaveRoom();await signOut(auth);location.reload();};
@@ -375,6 +439,7 @@ async function init(){
   showLeagueTeams();
   say('');
   byId('create').disabled = byId('joinButton').disabled = false;
+  byId('botStart').disabled=false;
   const saved = sessionStorage.getItem('f321v3-room');
   if (saved && /^[A-Z0-9]{6}$/.test(saved)) listen(saved);
   setInterval(render,150);
