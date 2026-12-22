@@ -33,7 +33,8 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 <main>
 <h1>3-2-1 Futbol</h1>
 <section id="lobby">
-  <button id="create" disabled>Oda kur</button>
+  <label>Kullan&#305;c&#305; ad&#305;n <input id="nickname" maxlength="24" autocomplete="nickname" required></label>
+  <p><button id="create" disabled>Oda kur</button></p>
   <form id="join">
     <label>Oda kodu <input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" required placeholder="&#214;rn. ABC123"></label>
     <button id="joinButton" class="subtle" disabled>Odaya gir</button>
@@ -41,7 +42,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 </section>
 <section id="game" hidden>
   <div class="row"><h2>Oda <span id="roomCode"></span></h2><button class="subtle" id="copy">Kodu kopyala</button></div>
-  <div class="score"><div>Sen<strong id="mine">0</strong></div><div>Rakip<strong id="other">0</strong></div></div>
+  <div class="score"><div><span id="myName">Sen</span><strong id="mine">0</strong></div><div><span id="otherName">Rakip</span><strong id="other">0</strong></div></div>
   <div class="board">
     <h2 id="round"></h2>
     <div id="status" aria-live="polite"></div>
@@ -50,6 +51,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
     <p id="clubs" hidden></p>
   </div>
   <form id="pickForm" hidden>
+    <label>Lig <select id="league" required></select></label>
     <label>Tak&#305;m&#305;n <select id="team" required><option value="">Tak&#305;m se&#231;</option></select></label>
     <button id="ready">Haz&#305;r</button>
   </form>
@@ -81,9 +83,9 @@ const byId = id => document.getElementById(id);
 const show = (id, visible) => { byId(id).hidden = !visible; };
 const say = message => { byId('notice').textContent = message; };
 const normalize = value => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replaceAll('\u0131','i').replace(/[^a-z0-9]/g,'');
-const startState = uid => ({ a:uid,b:'',x:0,y:0,n:1,round:1,phase:'select',t:0,end:0,winner:'',answer:'',readyA:false,readyB:false });
+const startState = (uid,name) => ({ nameA:name,nameB:'',a:uid,b:'',x:0,y:0,n:1,round:1,phase:'select',t:0,end:0,winner:'',answer:'',readyA:false,readyB:false });
 
-let db, uid, teams, code, room, stopRoom;
+let db, uid, teams, leagues, teamLeagues, code, room, stopRoom;
 let offset = 0;
 let phaseKey = '';
 let revealed = null;
@@ -95,6 +97,7 @@ let entering = false;
 const now = () => Date.now() + offset;
 const path = child => ref(db, 'f321/' + child);
 const roomRef = () => path('rooms/' + code);
+const updatedRoom = state => typeof state?.nameA === 'string';
 const seat = state => state.a === uid ? 'a' : 'b';
 const readyField = state => seat(state) === 'a' ? 'readyA' : 'readyB';
 const pickRef = (roomCode, epoch, slot) => path('picks/' + roomCode + '/' + epoch + '/' + slot);
@@ -148,10 +151,17 @@ function leaveRoom() {
 
 async function enter(operation) {
   if (entering) return;
+  const name = byId('nickname').value.trim();
+  if (name.length < 2 || name.length > 24) {
+    say('2 ile 24 karakter aras\u0131nda bir kullan\u0131c\u0131 ad\u0131 yaz.');
+    byId('nickname').focus();
+    return;
+  }
+  localStorage.setItem('f321-name',name);
   entering = true;
   byId('create').disabled = byId('joinButton').disabled = true;
   say('');
-  try { await operation(); }
+  try { await operation(name); }
   catch (error) { say(forbidden(error) ? 'Oda dolu veya eri\u015fim kapal\u0131.' : 'Oda a\u00e7\u0131lamad\u0131: ' + error.message); }
   finally {
     entering = false;
@@ -159,7 +169,7 @@ async function enter(operation) {
   }
 }
 
-byId('create').onclick = () => enter(async () => {
+byId('create').onclick = () => enter(async name => {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   for (let attempt=0; attempt<5; attempt++) {
     const candidate = Array.from(crypto.getRandomValues(new Uint8Array(6)), number => alphabet[number % alphabet.length]).join('');
@@ -167,7 +177,7 @@ byId('create').onclick = () => enter(async () => {
       const target = path('rooms/' + candidate);
       const existing = await get(target);
       if (existing.exists()) continue;
-      await set(target,startState(uid));
+      await set(target,startState(uid,name));
       listen(candidate);
       return;
     } catch (error) { if (!forbidden(error)) throw error; }
@@ -177,7 +187,7 @@ byId('create').onclick = () => enter(async () => {
 
 byId('join').onsubmit = event => {
   event.preventDefault();
-  enter(async () => {
+  enter(async name => {
     const candidate = byId('code').value.trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(candidate)) { say('6 karakterli oda kodunu gir.'); return; }
     const target = path('rooms/' + candidate);
@@ -185,7 +195,7 @@ byId('join').onsubmit = event => {
     if (!current) { say('Oda bulunamad\u0131.'); return; }
     if (current.a === uid || current.b === uid) { listen(candidate); return; }
     if (current.b) { say('Oda dolu.'); return; }
-    await set(target,{ ...current,b:uid });
+    await set(target,{ ...current,b:uid,...(updatedRoom(current) ? { nameB:name } : {}) });
     listen(candidate);
   });
 };
@@ -263,7 +273,7 @@ async function advance() {
   const observed = room;
   const initial = observed.phase === 'select' && observed.readyA && observed.readyB;
   const expired = observed.phase === 'play' && now() >= observed.t + 23000;
-  const reset = ['same','result'].includes(observed.phase) && Math.max(observed.x,observed.y) < 3 && now() >= observed.end + 2600;
+  const reset = ['same','empty','result'].includes(observed.phase) && Math.max(observed.x,observed.y) < 3 && now() >= observed.end + 2600;
   if (!initial && !expired && !reset) return;
   coordinating = true;
   nextAttempt = now() + 650;
@@ -274,7 +284,11 @@ async function advance() {
       try { await attempt(state => ({ ...state,phase:'play',t:serverTimestamp() })); }
       catch (error) {
         if (!forbidden(error)) throw error;
-        await attempt(state => ({ ...state,phase:'same',end:serverTimestamp() }));
+        try { await attempt(state => ({ ...state,phase:'same',end:serverTimestamp() })); }
+        catch (sameError) {
+          if (!forbidden(sameError)) throw sameError;
+          await attempt(state => ({ ...state,phase:'empty',end:serverTimestamp() }));
+        }
       }
     } else if (expired) {
       await attempt(state => ({ ...state,phase:'result',end:serverTimestamp() }));
@@ -295,6 +309,8 @@ function render() {
   const countdown = phase === 'play' && elapsed < 3000;
   const active = phase === 'play' && elapsed >= 3000 && elapsed < 23000;
   const finished = Math.max(room.x,room.y) >= 3;
+  byId('myName').textContent = (ownSeat === 'a' ? room.nameA : room.nameB) || 'Sen';
+  byId('otherName').textContent = (ownSeat === 'a' ? room.nameB : room.nameA) || 'Rakip';
   byId('mine').textContent = ownSeat === 'a' ? room.x : room.y;
   byId('other').textContent = ownSeat === 'a' ? room.y : room.x;
   byId('round').textContent = room.round + '. tur';
@@ -310,6 +326,7 @@ function render() {
   if (!room.b) message = 'Rakip bekleniyor\u2026';
   else if (phase === 'select') message = room[readyField(room)] ? 'Rakip bekleniyor\u2026' : 'Tak\u0131m\u0131n\u0131 se\u00e7.';
   else if (phase === 'same') message = '\u0130ki oyuncu da ayn\u0131 tak\u0131m\u0131 se\u00e7ti! Yeni se\u00e7im ba\u015fl\u0131yor.';
+  else if (phase === 'empty') message = 'Bu e\u015fle\u015fme i\u00e7in do\u011frulanm\u0131\u015f cevap bulunamad\u0131. Yeni se\u00e7im ba\u015fl\u0131yor.';
   else if (phase === 'play' && !countdown && !revealed) message = 'Tak\u0131mlar a\u00e7\u0131l\u0131yor\u2026';
   else if (phase === 'result' && finished) message = room.winner === ownSeat ? 'Ma\u00e7\u0131 kazand\u0131n!' : 'Ma\u00e7\u0131 rakibin kazand\u0131.';
   else if (phase === 'result') message = room.winner ? (room.winner === ownSeat ? 'Turu kazand\u0131n!' : 'Turu rakibin kazand\u0131.') : 'S\u00fcre doldu. Puan yok.';
@@ -326,12 +343,24 @@ async function init() {
   uid = (auth.currentUser || (await signInAnonymously(auth)).user).uid;
   db = getDatabase(app);
   onValue(ref(db,'.info/serverTimeOffset'),snapshot => { offset = snapshot.val() || 0; });
-  teams = (await get(path('catalog/teams'))).val();
-  if (!teams) throw Error('Tak\u0131m verisi Firebase\u2019e y\u00fcklenmemi\u015f.');
+  const items = await Promise.all(['teams','leagues','teamLeagues'].map(key => get(path('catalog/'+key))));
+  [teams,leagues,teamLeagues] = items.map(item => item.val());
+  if (!teams || !leagues || !teamLeagues) throw Error('G\u00fcncel tak\u0131m katalo\u011fu Firebase\u2019e y\u00fcklenmemi\u015f.');
+  byId('nickname').value = localStorage.getItem('f321-name') || '';
+  const leagueSelect = byId('league');
+  leagueSelect.add(new Option('Lig se\u00e7',''));
+  for (const [id,name] of Object.entries(leagues)) leagueSelect.add(new Option(name,id));
   const teamSelect = byId('team');
-  for (const [id,name] of Object.entries(teams).sort((a,b) => a[1].localeCompare(b[1],'tr'))) {
-    teamSelect.add(new Option(name,id));
+  function showLeagueTeams() {
+    teamSelect.replaceChildren(new Option('Tak\u0131m se\u00e7',''));
+    const selectedLeague = leagueSelect.value;
+    teamSelect.disabled = !selectedLeague;
+    const options = Object.entries(teams).filter(([id]) => teamLeagues[id] === selectedLeague);
+    options.sort((a,b) => a[1].localeCompare(b[1],'tr'));
+    for (const [id,name] of options) teamSelect.add(new Option(name,id));
   }
+  leagueSelect.onchange = showLeagueTeams;
+  showLeagueTeams();
   say('');
   byId('create').disabled = byId('joinButton').disabled = false;
   const saved = sessionStorage.getItem('f321-room');
