@@ -32,9 +32,9 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 <body>
 <main>
 <h1>3-2-1 Futbol</h1>
-<section id="account"><label>E-posta<input id="email" type="email"></label><label>Åifre<input id="password" type="password" minlength="6"></label><p><button id="login">GiriÅ yap</button> <button id="register">Hesap oluÅtur</button></p><label>Yeni hesap kullanÄ±cÄ± adÄ±<input id="newName" maxlength="24"></label></section><section id="lobby" hidden>
+<section id="account"><label>E-posta<input id="email" type="email"></label><label>Şifre<input id="password" type="password" minlength="6"></label><p><button id="login">Giriş yap</button> <button id="register">Hesap oluştur</button></p><label>Yeni hesap kullanıcı adı<input id="newName" maxlength="24"></label></section><section id="lobby" hidden>
   <label>Kullan&#305;c&#305; ad&#305;n <input id="nickname" maxlength="24" autocomplete="nickname" required></label>
-  <p><button id="logout" class="subtle">ÃÄ±kÄ±Å yap</button></p><p><button id="create" disabled>Oda kur</button></p>
+  <p><button id="logout" class="subtle">Çıkış yap</button></p><p><button id="create" disabled>Oda kur</button></p>
   <form id="join">
     <label>Oda kodu <input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" required placeholder="&#214;rn. ABC123"></label>
     <button id="joinButton" class="subtle" disabled>Odaya gir</button>
@@ -329,13 +329,13 @@ function render() {
   else if (phase === 'result') message = room.winner ? (room.winner === ownSeat ? 'Turu kazand\u0131n!' : 'Turu rakibin kazand\u0131.') : 'S\u00fcre doldu. Puan yok.';
   if (byId('status').textContent !== message) byId('status').textContent = message;
   if (!revealed && (active || phase === 'result')) void loadPicks();
-  if(active && revealed && pairAnswers && (!Object.keys(pairAnswers).length || revealed.split(' Ã ')[0]===revealed.split(' Ã ')[1])) void changeRoom(r=>r?.n===room?.n && r.phase==='play'?{...r,phase:revealed.split(' Ã ')[0]===revealed.split(' Ã ')[1]?'same':'empty',end:serverTimestamp()}:undefined).catch(()=>{});
+  if(active && revealed && pairAnswers && (!Object.keys(pairAnswers).length || revealed.split(' × ')[0]===revealed.split(' × ')[1])) void changeRoom(r=>r?.n===room?.n && r.phase==='play'?{...r,phase:revealed.split(' × ')[0]===revealed.split(' × ')[1]?'same':'empty',end:serverTimestamp()}:undefined).catch(()=>{});
   const result=['same','empty','result'].includes(phase);
   const voted=room[ownSeat==='a'?'nextA':'nextB'];
   show('continue',result&&!finished);show('rematch',result&&finished);
   for(const id of ['continue','rematch'])byId(id).disabled=!!voted;
-  byId('answers').textContent=phase==='result'&&!room.winner&&pairAnswers?'Katalogdaki ortak futbolcular: '+[...new Set(Object.values(pairAnswers))].sort().join(', '):phase==='result'&&room.answer?'DoÄru cevap: '+(pairAnswers?.[room.answer]||room.answer):'';
-  byId('total').textContent='Toplam maÃ§ skoru: '+(ownSeat==='a'?room.totalA+' â '+room.totalB:room.totalB+' â '+room.totalA);
+  byId('answers').textContent=phase==='result'&&!room.winner&&pairAnswers?'Katalogdaki ortak futbolcular: '+[...new Set(Object.values(pairAnswers))].sort().join(', '):phase==='result'&&room.answer?'Doğru cevap: '+(pairAnswers?.[room.answer]||room.answer):'';
+  byId('total').textContent='Toplam maç skoru: '+(ownSeat==='a'?room.totalA+' – '+room.totalB:room.totalB+' – '+room.totalA);
 
   void advance();
 }
@@ -348,9 +348,9 @@ async function init(){
  const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getDatabase(app);await auth.authStateReady();
  byId('logout').onclick=async()=>{leaveRoom();await signOut(auth);location.reload();};
  byId('login').onclick=async()=>{try{await signInWithEmailAndPassword(auth,byId('email').value,byId('password').value);location.reload();}catch(e){say(e.message);}};
- byId('register').onclick=async()=>{try{const name=byId('newName').value.trim();if(!/^[a-zA-Z0-9_]{2,24}$/.test(name))throw Error('KullanÄ±cÄ± adÄ± 2â24 harf, rakam veya alt Ã§izgi olmalÄ±.');if(!auth.currentUser||auth.currentUser.isAnonymous)await createUserWithEmailAndPassword(auth,byId('email').value,byId('password').value);const u=auth.currentUser.uid;const key=name.toLowerCase();const claim=await runTransaction(path('names/'+key),v=>v===null||v===u?u:undefined);if(!claim.committed)throw Error('KullanÄ±cÄ± adÄ± alÄ±nmÄ±Å. BaÅka ad seÃ§.');await set(path('profiles/'+u),name);location.reload();}catch(e){say(e.message);}};
- if(!auth.currentUser||auth.currentUser.isAnonymous){say('GiriÅ yap veya hesap oluÅtur.');return;}
- uid=auth.currentUser.uid;accountName=(await get(path('profiles/'+uid))).val();if(!accountName){say('HesabÄ±n iÃ§in kullanÄ±cÄ± adÄ± seÃ§ ve Hesap oluÅtur dÃ¼Ämesine bas.');return;}
+ byId('register').onclick=async()=>{try{const name=byId('newName').value.trim();if(!/^[a-zA-Z0-9_]{2,24}$/.test(name))throw Error('Kullanıcı adı 2–24 harf, rakam veya alt çizgi olmalı.');if(!auth.currentUser||auth.currentUser.isAnonymous)await createUserWithEmailAndPassword(auth,byId('email').value,byId('password').value);const u=auth.currentUser.uid;const key=name.toLowerCase();const claim=await runTransaction(path('names/'+key),v=>v===null||v===u?u:undefined);if(!claim.committed)throw Error('Kullanıcı adı alınmış. Başka ad seç.');await set(path('profiles/'+u),name);location.reload();}catch(e){say(e.message);}};
+ if(!auth.currentUser||auth.currentUser.isAnonymous){say('Giriş yap veya hesap oluştur.');return;}
+ uid=auth.currentUser.uid;accountName=(await get(path('profiles/'+uid))).val();if(!accountName){say('Hesabın için kullanıcı adı seç ve Hesap oluştur düğmesine bas.');return;}
  show('account',false);show('lobby',true);
   onValue(ref(db,'.info/serverTimeOffset'),snapshot => { offset = snapshot.val() || 0; });
   const items = await Promise.all(['teams','leagues','teamLeagues'].map(key => get(path('catalog/'+key))));
