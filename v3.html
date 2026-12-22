@@ -96,6 +96,8 @@ function savedRoom(){return localStorage.getItem(savedRoomKey()) || sessionStora
 function refreshResume(){show('resume',!!(bot || savedRoom()));}
 byId('resume').onclick=()=>{if(bot){show('copy',false);byId('roomCode').textContent='BOT';show('lobby',false);show('game',true);renderBot();}else if(savedRoom())listen(savedRoom());};
 const used = r => r?.usedTeams || {};
+const teamKey = id => String(teams?.[id] || id).normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/ı/g,'i').replace(/[^a-z0-9]/g,'');
+const blocked = (r,id) => !!id && Object.keys(used(r)).some(k=>k===id || teamKey(k)===teamKey(id));
 let chatSignature='', teamSignature='';
 function extras(r,isBot=false){
  const slot=isBot?'a':seat(r), offer=r.resetOffer||'';
@@ -107,7 +109,7 @@ function extras(r,isBot=false){
  show('chatPanel',!isBot); byId('chatText').disabled=!r.b;
  const signature=JSON.stringify([code,r.chat||{}]);
  if(signature!==chatSignature){chatSignature=signature;const log=byId('chatLog');log.replaceChildren();for(const m of Object.values(r.chat||{})){const line=document.createElement('div');line.textContent=(m.slot==='a'?r.nameA:r.nameB)+': '+m.text;log.append(line);}log.scrollTop=log.scrollHeight;}
- for(const opt of byId('team').options){opt.disabled=!!used(r)[opt.value];if(opt.disabled&&opt.selected)byId('team').value='';}
+ for(const opt of byId('team').options){opt.disabled=blocked(r,opt.value);if(opt.value)opt.textContent=teams[opt.value]+(opt.disabled?' (Kullanıldı)':'');if(opt.disabled&&opt.selected)byId('team').value='';}
 }
 byId('resetTeams').onclick=()=>{if(bot){bot.usedTeams={};renderBot();return;}changeRoom(r=>{if(!r||r.phase!=='select'||!r.b||r.readyA||r.readyB)return;const slot=seat(r);if(r.resetOffer===slot)return;return r.resetOffer?{...r,usedTeams:{},resetOffer:''}:{...r,resetOffer:slot};}).catch(e=>say(e.message));};
 byId('rejectReset').onclick=()=>changeRoom(r=>r?.resetOffer&&r.resetOffer!==seat(r)?{...r,resetOffer:''}:undefined).catch(e=>say(e.message));
@@ -240,7 +242,7 @@ byId('pickForm').onsubmit = async event => {
   if (bot) { botPick(); return; }
   if (!room || room.phase !== 'select' || !room.b || room[readyField(room)]) return;
   const selected = byId('team').value;
-  if (!Object.hasOwn(teams,selected) || used(room)[selected]) return;
+  if (!Object.hasOwn(teams,selected) || blocked(room,selected)) return;
   const targetCode = code;
   const epoch = room.n;
   const slot = seat(room);
@@ -253,7 +255,7 @@ byId('pickForm').onsubmit = async event => {
       try { await set(choice,selected); }
       catch (error) { if (!forbidden(error) || !(await get(choice)).exists()) throw error; }
     }
-    await changeRoom(state => state?.n === epoch && state.phase === 'select' && !state[field] ? { ...state,[field]:true,resetOffer:'' } : undefined,target);
+    await changeRoom(state => state?.n === epoch && state.phase === 'select' && !state[field] && !blocked(state,selected) ? { ...state,[field]:true,resetOffer:'' } : undefined,target);
   } catch (error) { if (code === targetCode && room?.n === epoch) say('Tak\u0131m kaydedilemedi. Tekrar dene.'); }
   finally { byId('ready').disabled = false; }
 };
@@ -299,6 +301,7 @@ async function loadPicks() {
       pairAnswers = (await get(path('catalog/answers/'+pair))).val() || {};
       if(code!==targetCode || room?.n!==epoch)return;
       revealed = teams[left.val()] + ' \u00d7 ' + teams[right.val()];
+      await changeRoom(r=>r?.n===epoch && ['play','result','same','empty'].includes(r.phase) && (!used(r)[left.val()] || !used(r)[right.val()]) ? {...r,usedTeams:{...used(r),[left.val()]:true,[right.val()]:true}}:undefined, path('rooms/'+targetCode));
     }
   } catch (error) {
     if (!forbidden(error) && code === targetCode) say('Tak\u0131mlar y\u00fcklenemedi. Yeniden deneniyor.');
@@ -324,7 +327,7 @@ async function advance() {
     } else {
       const picks=await Promise.all(['a','b'].map(slot=>get(pickRef(code,observed.n,slot))));
       const consumed={...used(observed)};for(const p of picks)if(p.exists())consumed[p.val()]=true;
-      await attempt(state => ({ ...state,usedTeams:Math.max(state.x,state.y)>=3?{}:consumed,resetOffer:'',n:state.n+1,round:Math.max(state.x,state.y)>=3?1:state.round+(state.phase==='result'?1:0), x:Math.max(state.x,state.y)>=3?0:state.x,y:Math.max(state.x,state.y)>=3?0:state.y,nextA:false,nextB:false,phase:'select',
+      await attempt(state => ({ ...state,usedTeams:Math.max(state.x,state.y)>=3?{}:{...used(state),...consumed},resetOffer:'',n:state.n+1,round:Math.max(state.x,state.y)>=3?1:state.round+(state.phase==='result'?1:0), x:Math.max(state.x,state.y)>=3?0:state.x,y:Math.max(state.x,state.y)>=3?0:state.y,nextA:false,nextB:false,phase:'select',
         triesA:0,triesB:0,t:0,end:0,winner:'',answer:'',readyA:false,readyB:false }));
     }
   } catch (error) {
@@ -398,8 +401,8 @@ byId('botStart').onclick=async()=>{
 function botPick(){
   if(!bot || bot.phase!=='select')return;
   const selected=byId('team').value;
-  if(!Object.hasOwn(teams,selected)||used(bot)[selected])return;
-  const candidates=Object.keys(teams).filter(id=>id!==selected && !used(bot)[id] && Object.keys(botCatalog[[id,selected].sort().join('_')]||{}).length);
+  if(!Object.hasOwn(teams,selected)||blocked(bot,selected))return;
+  const candidates=Object.keys(teams).filter(id=>id!==selected && !blocked(bot,id) && Object.keys(botCatalog[[id,selected].sort().join('_')]||{}).length);
   if(!candidates.length){say('Bu takim icin ortak futbolcu bulunamadi. Baska takim sec.');return;}
   const rival=randomItem(candidates);
   bot.usedTeams={...used(bot),[selected]:true,[rival]:true};
@@ -464,7 +467,7 @@ async function init(){
     teamSelect.disabled = !selectedLeague;
     const options = Object.entries(teams).filter(([id]) => teamLeagues[id] === selectedLeague);
     options.sort((a,b) => a[1].localeCompare(b[1],'tr'));
-    for (const [id,name] of options) {const option=new Option(name,id);option.disabled=!!used(bot||room)[id];teamSelect.add(option);}
+    for (const [id,name] of options) {const option=new Option(name,id);option.disabled=blocked(bot||room,id);if(option.disabled)option.textContent=name+" (Kullanıldı)";teamSelect.add(option);}
   }
   leagueSelect.onchange = showLeagueTeams;
   showLeagueTeams();
