@@ -1,184 +1,344 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="tr">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3-2-1 Online Ortak Futbolcu</title>
-  <style>
-    body { font-family: system-ui, sans-serif; background:#0f172a; color:#f8fafc; margin:0; padding:18px; }
-    .box { max-width:680px; margin:0 auto; background:#1e293b; border-radius:16px; padding:20px; }
-    .row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
-    input, select, button { padding:12px; border-radius:10px; border:none; font-size:16px; }
-    input, select { flex:1; min-width:160px; background:#0f172a; color:#fff; }
-    button { background:#22c55e; color:#052e16; font-weight:700; cursor:pointer; }
-    button.secondary { background:#334155; color:#fff; }
-    .card { background:#0f172a; border-radius:12px; padding:14px; margin-bottom:12px; }
-    .badge { display:inline-block; padding:4px 10px; border-radius:999px; background:#334155; font-size:13px; margin-right:6px; }
-    .log { max-height:180px; overflow:auto; font-size:14px; line-height:1.5; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101a14">
+<title>3-2-1 Futbol</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101a14;color:#f1f5ed}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;min-height:100svh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 0%,#263c27,transparent 70%)}
+main{width:min(100%,620px);padding:clamp(18px,5vw,38px);background:#17231b;border:1px solid #3a4d3c;border-radius:25px}
+h1{font-size:clamp(2.5rem,9vw,4.6rem);line-height:1;margin:0 0 26px;letter-spacing:-.07em;color:#e4fa9e}
+h2{margin:0;font-size:1.05rem}
+label{display:grid;gap:8px;font-weight:600}
+button,input,select{font:inherit;border-radius:10px;padding:12px;min-height:46px}
+input,select{background:#101a14;border:1px solid #58715b;color:inherit;width:100%;min-width:0}
+button{background:#d5ef8c;color:#172313;font-weight:750;border:none;cursor:pointer}
+button.subtle{background:#293b2c;color:inherit}
+button:disabled{opacity:.5;cursor:default}
+form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}
+.score div,.board{border-radius:14px;background:#223326;padding:14px;text-align:center}
+.score strong,.clock{display:block;color:#e4fa9e;font-size:2rem;font-variant-numeric:tabular-nums}
+.board{min-height:100px;display:grid;align-content:center;gap:7px}
+#count{font-size:clamp(3rem,16vw,7rem);line-height:1;font-weight:850}
+#clubs{font-size:clamp(1.16rem,5vw,1.75rem);font-weight:800;margin:0}
+#notice{min-height:1.5em;color:#f9db8f;margin-bottom:0}
+:focus-visible{outline:2px solid #e4fa9e;outline-offset:3px}
+</style>
 </head>
 <body>
-  <div class="box">
-    <h2>⚽ 3-2-1 Online Oda</h2>
-
-    <div class="card" id="lobby">
-      <div class="row">
-        <button id="createBtn">Oda Kur</button>
-        <input id="codeInput" placeholder="Oda kodu (örn. ABC12)" maxlength="6" />
-        <button class="secondary" id="joinBtn">Odaya Gir</button>
-      </div>
-      <div id="lobbyStatus">Bağlanıyor...</div>
-    </div>
-
-    <div class="card" id="game" style="display:none;">
-      <div class="row" style="justify-content:space-between; align-items:center;">
-        <div>
-          <span class="badge">Oda: <strong id="roomCode">-</strong></span>
-          <span class="badge">Sen: <strong id="myRole">-</strong></span>
-          <span class="badge">Sıra: <strong id="turnLabel">-</strong></span>
-        </div>
-        <button class="secondary" id="leaveBtn">Çık</button>
-      </div>
-
-      <div class="row" style="font-weight:700;">
-        <span>Host Skor: <span id="scoreHost">0</span></span>
-        <span>Misafir Skor: <span id="scoreGuest">0</span></span>
-      </div>
-
-      <div class="row">
-        <select id="teamHost"></select>
-        <select id="teamGuest"></select>
-        <button class="secondary" id="saveTeamsBtn">Takımları Kaydet</button>
-      </div>
-
-      <div class="row">
-        <input id="guessInput" placeholder="Ortak futbolcu yaz (örn. Arda Turan)" />
-        <button id="guessBtn">Tahmin Et</button>
-      </div>
-
-      <div class="log" id="logBox"></div>
-    </div>
+<main>
+<h1>3-2-1 Futbol</h1>
+<section id="lobby">
+  <button id="create" disabled>Oda kur</button>
+  <form id="join">
+    <label>Oda kodu <input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" required placeholder="Ãrn. ABC123"></label>
+    <button id="joinButton" class="subtle" disabled>Odaya gir</button>
+  </form>
+</section>
+<section id="game" hidden>
+  <div class="row"><h2>Oda <span id="roomCode"></span></h2><button class="subtle" id="copy">Kodu kopyala</button></div>
+  <div class="score"><div>Sen<strong id="mine">0</strong></div><div>Rakip<strong id="other">0</strong></div></div>
+  <div class="board">
+    <h2 id="round"></h2>
+    <div id="status" aria-live="polite"></div>
+    <div class="clock" id="count" hidden></div>
+    <div class="clock" id="clock" hidden></div>
+    <p id="clubs" hidden></p>
   </div>
+  <form id="pickForm" hidden>
+    <label>TakÄ±mÄ±n <select id="team" required><option value="">TakÄ±m seÃ§</option></select></label>
+    <button id="ready">HazÄ±r</button>
+  </form>
+  <form id="guessForm" hidden>
+    <label>Ortak futbolcu <input id="guess" maxlength="80" autocomplete="off" required></label>
+    <button id="send">GÃ¶nder</button>
+  </form>
+  <p><button id="leave" class="subtle">Lobiye dÃ¶n</button></p>
+</section>
+<p id="notice" role="status">BaÄlanÄ±yorâ¦</p>
+</main>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
+import { getAuth, signInAnonymously } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import { getDatabase, ref, get, set, onValue, runTransaction, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
 
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { getDatabase, ref, set, get, update, onValue, push } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+const firebaseConfig = {
+  "apiKey": "AIzaSyAD3g2DqIoajdXF7q4jq1IUxwYMmVofC4s",
+  "authDomain": "futbol-online-de0af.firebaseapp.com",
+  "databaseURL": "https://futbol-online-de0af-default-rtdb.firebaseio.com",
+  "projectId": "futbol-online-de0af",
+  "storageBucket": "futbol-online-de0af.firebasestorage.app",
+  "messagingSenderId": "1008113860307",
+  "appId": "1:1008113860307:web:c4a969ab08c15e53331e26",
+  "measurementId": "G-4D89MJTNDW"
+};
 
-    // BURAYI KENDİ FIREBASE BİLGİLERİNLE DOLDUR
-    const FIREBASE_CONFIG = {
-      apiKey: "BURAYA_API_KEY",
-      authDomain: "BURAYA_AUTH_DOMAIN",
-      databaseURL: "BURAYA_DATABASE_URL",
-      projectId: "BURAYA_PROJECT_ID",
-      appId: "BURAYA_APP_ID"
-    };
+const byId = id => document.getElementById(id);
+const show = (id, visible) => { byId(id).hidden = !visible; };
+const say = message => { byId('notice').textContent = message; };
+const normalize = value => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replaceAll('Ä±','i').replace(/[^a-z0-9]/g,'');
+const startState = uid => ({ a:uid,b:'',x:0,y:0,n:1,round:1,phase:'select',t:0,end:0,winner:'',answer:'',readyA:false,readyB:false });
 
-    const PLAYERS = [
-      { name: "Arda Turan", clubs: ["Galatasaray", "Atletico Madrid", "Barcelona"] },
-      { name: "Hakan Calhanoglu", clubs: ["Hamburger SV", "Bayer Leverkusen", "Milan", "Inter"] },
-      { name: "Mesut Ozil", clubs: ["Schalke 04", "Werder Bremen", "Real Madrid", "Arsenal", "Fenerbahce"] },
-      { name: "Samuel Eto'o", clubs: ["Real Madrid", "Mallorca", "Barcelona", "Inter", "Chelsea"] },
-      { name: "Zlatan Ibrahimovic", clubs: ["Ajax", "Juventus", "Inter", "Barcelona", "Milan", "PSG", "Manchester United"] },
-      { name: "Gheorghe Hagi", clubs: ["Real Madrid", "Barcelona", "Galatasaray"] },
-      { name: "Mario Gomez", clubs: ["Stuttgart", "Bayern Munich", "Fiorentina", "Besiktas"] },
-      { name: "Cenk Tosun", clubs: ["Gaziantepspor", "Besiktas", "Everton", "Fenerbahce"] }
-    ];
-    const TEAMS = [...new Set(PLAYERS.flatMap(p => p.clubs))].sort();
+let db, uid, teams, code, room, stopRoom;
+let offset = 0;
+let phaseKey = '';
+let revealed = null;
+let loadingPicks = false;
+let nextRevealAttempt = 0;
+let coordinating = false;
+let nextAttempt = 0;
+let entering = false;
+const now = () => Date.now() + offset;
+const path = child => ref(db, 'f321/' + child);
+const roomRef = () => path('rooms/' + code);
+const seat = state => state.a === uid ? 'a' : 'b';
+const readyField = state => seat(state) === 'a' ? 'readyA' : 'readyB';
+const pickRef = (roomCode, epoch, slot) => path('picks/' + roomCode + '/' + epoch + '/' + slot);
+const forbidden = error => /permission.denied/i.test(error.code || error.message || '');
 
-    const app = initializeApp(FIREBASE_CONFIG);
-    const auth = getAuth(app);
-    const db = getDatabase(app);
+function changeRoom(edit, target = roomRef()) {
+  return runTransaction(target, edit, { applyLocally:false });
+}
 
-    let uid = null;
-    let roomCode = null;
-    let myRole = null; // "host" | "guest"
-    let roomData = null;
-
-    const lobbyStatus = document.getElementById("lobbyStatus");
-    const teamHost = document.getElementById("teamHost");
-    const teamGuest = document.getElementById("teamGuest");
-
-    function norm(str) {
-      return str.toLowerCase()
-        .replace(/ı/g,"i").replace(/ğ/g,"g").replace(/ü/g,"u")
-        .replace(/ş/g,"s").replace(/ö/g,"o").replace(/ç/g,"c")
-        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^a-z0-9 ]/g,"").trim();
+function listen(roomCode) {
+  code = roomCode;
+  byId('roomCode').textContent = code;
+  show('lobby',false);
+  show('game',true);
+  sessionStorage.setItem('f321-room',code);
+  stopRoom = onValue(roomRef(), snapshot => {
+    const next = snapshot.val();
+    if (!next || (next.a !== uid && next.b !== uid)) {
+      leaveRoom();
+      say('Odaya ulaÅÄ±lamadÄ±.');
+      return;
     }
-
-    function fillSelects() {
-      const opts = TEAMS.map(t => `<option value="${t}">${t}</option>`).join("");
-      teamHost.innerHTML = opts;
-      teamGuest.innerHTML = opts;
+    const key = next.n + ':' + next.phase;
+    if (key !== phaseKey) {
+      if (!room || room.n !== next.n) {
+        revealed = null;
+        nextRevealAttempt = 0;
+        byId('team').value = '';
+        byId('guess').value = '';
+      }
+      phaseKey = key;
+      say('');
     }
-    fillSelects();
+    room = next;
+    render();
+  }, () => { leaveRoom(); say('Odaya eriÅilemedi.'); });
+}
 
-    onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        uid = user.uid;
-        lobbyStatus.textContent = "Hazır! Oda kur veya koda gir.";
-      } else {
-        try {
-          await signInAnonymously(auth);
-        } catch (e) {
-          lobbyStatus.textContent = "Auth hatası: Firebase'de Anonymous girişi aç.";
-        }
-      }
-    });
+function leaveRoom() {
+  stopRoom?.();
+  stopRoom = null;
+  room = null;
+  code = null;
+  phaseKey = '';
+  revealed = null;
+  sessionStorage.removeItem('f321-room');
+  show('game',false);
+  show('lobby',true);
+  say('');
+}
 
-    function randCode() {
-      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-      return Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+async function enter(operation) {
+  if (entering) return;
+  entering = true;
+  byId('create').disabled = byId('joinButton').disabled = true;
+  say('');
+  try { await operation(); }
+  catch (error) { say(forbidden(error) ? 'Oda dolu veya eriÅim kapalÄ±.' : 'Oda aÃ§Ä±lamadÄ±: ' + error.message); }
+  finally {
+    entering = false;
+    byId('create').disabled = byId('joinButton').disabled = false;
+  }
+}
+
+byId('create').onclick = () => enter(async () => {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt=0; attempt<5; attempt++) {
+    const candidate = Array.from(crypto.getRandomValues(new Uint8Array(6)), number => alphabet[number % alphabet.length]).join('');
+    try {
+      const target = path('rooms/' + candidate);
+      const existing = await get(target);
+      if (existing.exists()) continue;
+      await set(target,startState(uid));
+      listen(candidate);
+      return;
+    } catch (error) { if (!forbidden(error)) throw error; }
+  }
+  say('Oda oluÅturulamadÄ±. Firebase kurallarÄ±nÄ± kontrol et.');
+});
+
+byId('join').onsubmit = event => {
+  event.preventDefault();
+  enter(async () => {
+    const candidate = byId('code').value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(candidate)) { say('6 karakterli oda kodunu gir.'); return; }
+    const target = path('rooms/' + candidate);
+    const current = (await get(target)).val();
+    if (!current) { say('Oda bulunamadÄ±.'); return; }
+    if (current.a === uid || current.b === uid) { listen(candidate); return; }
+    if (current.b) { say('Oda dolu.'); return; }
+    await set(target,{ ...current,b:uid });
+    listen(candidate);
+  });
+};
+
+byId('leave').onclick = leaveRoom;
+byId('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(code); say('Oda kodu kopyalandÄ±.'); }
+  catch { say('Oda kodu ' + code); }
+};
+
+byId('pickForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!room || room.phase !== 'select' || !room.b || room[readyField(room)]) return;
+  const selected = byId('team').value;
+  if (!Object.hasOwn(teams,selected)) return;
+  const targetCode = code;
+  const epoch = room.n;
+  const slot = seat(room);
+  const field = readyField(room);
+  const choice = pickRef(targetCode,epoch,slot);
+  const target = roomRef();
+  byId('ready').disabled = true;
+  try {
+    if (!(await get(choice)).exists()) {
+      try { await set(choice,selected); }
+      catch (error) { if (!forbidden(error) || !(await get(choice)).exists()) throw error; }
     }
+    await changeRoom(state => state?.n === epoch && state.phase === 'select' && !state[field] ? { ...state,[field]:true } : undefined,target);
+  } catch (error) { if (code === targetCode && room?.n === epoch) say('TakÄ±m kaydedilemedi. Tekrar dene.'); }
+  finally { byId('ready').disabled = false; }
+};
 
-    document.getElementById("createBtn").onclick = async () => {
-      if (!uid) return;
-      const code = randCode();
-      const rRef = ref(db, `rooms/${code}`);
-      await set(rRef, {
-        host: uid,
-        guest: null,
-        phase: "waiting",
-        round: 1,
-        roundIndex: 0,
-        startedAt: Date.now(),
-        winner: null,
-        turn: "host",
-        teams: { host: TEAMS[0], guest: TEAMS[1] },
-        scores: { host: 0, guest: 0 },
-        used: {}
-      });
-      attachRoom(code, "host");
-    };
+byId('guessForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!room || room.phase !== 'play' || !revealed || now() >= room.t + 23000 || byId('send').disabled) return;
+  const input = byId('guess');
+  const answer = normalize(input.value);
+  if (!answer || answer.length > 80) { say('Bir futbolcu adÄ± yaz.'); return; }
+  const epoch = room.n;
+  const targetCode = code;
+  const slot = seat(room);
+  const score = slot === 'a' ? 'x' : 'y';
+  byId('send').disabled = true;
+  say('');
+  try {
+    await changeRoom(state => state?.n === epoch && state.phase === 'play' ? {
+      ...state, phase:'result', winner:slot, [score]:state[score]+1, answer, end:serverTimestamp()
+    } : undefined);
+  } catch (error) {
+    if (code === targetCode && room?.n === epoch && room.phase === 'play' && now() < room.t + 23000) {
+      say(forbidden(error) ? 'Cevap kabul edilmedi. Tekrar dene!' : 'Cevap gÃ¶nderilemedi. Tekrar dene.');
+      input.select();
+    }
+  } finally { byId('send').disabled = false; }
+};
 
-    document.getElementById("joinBtn").onclick = async () => {
-      if (!uid) return;
-      const code = document.getElementById("codeInput").value.trim().toUpperCase();
-      if (!code) return;
-      const rRef = ref(db, `rooms/${code}`);
-      const snap = await get(rRef);
-      if (!snap.exists()) {
-        lobbyStatus.textContent = "Oda bulunamadı.";
-        return;
-      }
-      const val = snap.val();
-      if (val.host === uid) {
-        attachRoom(code, "host");
-        return;
-      }
-      if (val.guest && val.guest !== uid) {
-        lobbyStatus.textContent = "Oda dolu.";
-        return;
-      }
-      await update(rRef, { guest: uid, phase: "playing" });
-      attachRoom(code, "guest");
-    };
+async function loadPicks() {
+  if (loadingPicks || !room || now() < nextRevealAttempt) return;
+  nextRevealAttempt = now() + 550;
+  loadingPicks = true;
+  const targetCode = code;
+  const epoch = room.n;
+  try {
+    const [left,right] = await Promise.all(['a','b'].map(slot => get(pickRef(targetCode,epoch,slot))));
+    if (code === targetCode && room?.n === epoch && left.exists() && right.exists()) {
+      revealed = teams[left.val()] + ' Ã ' + teams[right.val()];
+    }
+  } catch (error) {
+    if (!forbidden(error) && code === targetCode) say('TakÄ±mlar yÃ¼klenemedi. Yeniden deneniyor.');
+  } finally { loadingPicks = false; }
+}
 
-    function attachRoom(code, role) {
-      roomCode = code;
-      myRole = role;
-      document.getElementById("lobby").style.display = "none";
-      document.getElementById("game").style.display = "block";
-      document.getElementById("roomCode").textContent = code;
-      document.getElementById("my
+async function advance() {
+  if (coordinating || !room || now() < nextAttempt) return;
+  const observed = room;
+  const initial = observed.phase === 'select' && observed.readyA && observed.readyB;
+  const expired = observed.phase === 'play' && now() >= observed.t + 23000;
+  const reset = ['same','result'].includes(observed.phase) && Math.max(observed.x,observed.y) < 3 && now() >= observed.end + 2600;
+  if (!initial && !expired && !reset) return;
+  coordinating = true;
+  nextAttempt = now() + 650;
+  const target = roomRef();
+  const attempt = edit => changeRoom(current => current?.n === observed.n && current.phase === observed.phase ? edit(current) : undefined,target);
+  try {
+    if (initial) {
+      try { await attempt(state => ({ ...state,phase:'play',t:serverTimestamp() })); }
+      catch (error) {
+        if (!forbidden(error)) throw error;
+        await attempt(state => ({ ...state,phase:'same',end:serverTimestamp() }));
+      }
+    } else if (expired) {
+      await attempt(state => ({ ...state,phase:'result',end:serverTimestamp() }));
+    } else {
+      await attempt(state => ({ ...state,n:state.n+1,round:state.round+(state.phase==='result'?1:0),phase:'select',
+        t:0,end:0,winner:'',answer:'',readyA:false,readyB:false }));
+    }
+  } catch (error) {
+    if (!forbidden(error)) say('BaÄlantÄ± kesildi. Yeniden deneniyor.');
+  } finally { coordinating = false; }
+}
+
+function render() {
+  if (!room) return;
+  const ownSeat = seat(room);
+  const phase = room.phase;
+  const elapsed = now() - room.t;
+  const countdown = phase === 'play' && elapsed < 3000;
+  const active = phase === 'play' && elapsed >= 3000 && elapsed < 23000;
+  const finished = Math.max(room.x,room.y) >= 3;
+  byId('mine').textContent = ownSeat === 'a' ? room.x : room.y;
+  byId('other').textContent = ownSeat === 'a' ? room.y : room.x;
+  byId('round').textContent = room.round + '. tur';
+  show('pickForm',phase === 'select' && Boolean(room.b) && !room[readyField(room)]);
+  show('guessForm',active && Boolean(revealed));
+  show('count',countdown);
+  show('clock',active);
+  show('clubs',Boolean(revealed) && !countdown);
+  byId('clubs').textContent = revealed || '';
+  if (countdown) byId('count').textContent = Math.min(3,Math.ceil((3000-elapsed)/1000));
+  if (active) byId('clock').textContent = Math.ceil((23000-elapsed)/1000);
+  let message = '';
+  if (!room.b) message = 'Rakip bekleniyorâ¦';
+  else if (phase === 'select') message = room[readyField(room)] ? 'Rakip bekleniyorâ¦' : 'TakÄ±mÄ±nÄ± seÃ§.';
+  else if (phase === 'same') message = 'Ä°ki oyuncu da aynÄ± takÄ±mÄ± seÃ§ti! Yeni seÃ§im baÅlÄ±yor.';
+  else if (phase === 'play' && !countdown && !revealed) message = 'TakÄ±mlar aÃ§Ä±lÄ±yorâ¦';
+  else if (phase === 'result' && finished) message = room.winner === ownSeat ? 'MaÃ§Ä± kazandÄ±n!' : 'MaÃ§Ä± rakibin kazandÄ±.';
+  else if (phase === 'result') message = room.winner ? (room.winner === ownSeat ? 'Turu kazandÄ±n!' : 'Turu rakibin kazandÄ±.') : 'SÃ¼re doldu. Puan yok.';
+  if (byId('status').textContent !== message) byId('status').textContent = message;
+  if (!revealed && (active || phase === 'result')) void loadPicks();
+  void advance();
+}
+
+async function init() {
+  if (firebaseConfig.apiKey.startsWith('BURAYA')) { say('Kurulum gerekiyor: Firebase web yapÄ±landÄ±rmasÄ±nÄ± ekle.'); return; }
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  await auth.authStateReady();
+  uid = (auth.currentUser || (await signInAnonymously(auth)).user).uid;
+  db = getDatabase(app);
+  onValue(ref(db,'.info/serverTimeOffset'),snapshot => { offset = snapshot.val() || 0; });
+  teams = (await get(path('catalog/teams'))).val();
+  if (!teams) throw Error('TakÄ±m verisi Firebaseâe yÃ¼klenmemiÅ.');
+  const teamSelect = byId('team');
+  for (const [id,name] of Object.entries(teams).sort((a,b) => a[1].localeCompare(b[1],'tr'))) {
+    teamSelect.add(new Option(name,id));
+  }
+  say('');
+  byId('create').disabled = byId('joinButton').disabled = false;
+  const saved = sessionStorage.getItem('f321-room');
+  if (saved && /^[A-Z0-9]{6}$/.test(saved)) listen(saved);
+  setInterval(render,150);
+}
+init().catch(error => say('BaÄlantÄ± kurulamadÄ±: ' + error.message));
+</script>
+</body>
+</html>
