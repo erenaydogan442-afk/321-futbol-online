@@ -103,7 +103,8 @@ const readyField = state => seat(state) === 'a' ? 'readyA' : 'readyB';
 const pickRef = (roomCode, epoch, slot) => path('picks/' + roomCode + '/' + epoch + '/' + slot);
 const forbidden = error => /permission.denied/i.test(error.code || error.message || '');
 
-function changeRoom(edit, target = roomRef()) {
+async function changeRoom(edit, target = roomRef()) {
+  await get(target);
   return runTransaction(target, edit, { applyLocally:false });
 }
 
@@ -162,7 +163,7 @@ async function enter(operation) {
   byId('create').disabled = byId('joinButton').disabled = true;
   say('');
   try { await operation(name); }
-  catch (error) { say(forbidden(error) ? 'Oda dolu veya eri\u015fim kapal\u0131.' : 'Oda a\u00e7\u0131lamad\u0131: ' + error.message); }
+  catch (error) { say(forbidden(error) ? 'Firebase eri\u015fim izni vermedi. Oda kurallar\u0131n\u0131 kontrol et.' : 'Oda a\u00e7\u0131lamad\u0131: ' + error.message); }
   finally {
     entering = false;
     byId('create').disabled = byId('joinButton').disabled = false;
@@ -195,7 +196,8 @@ byId('join').onsubmit = event => {
     if (!current) { say('Oda bulunamad\u0131.'); return; }
     if (current.a === uid || current.b === uid) { listen(candidate); return; }
     if (current.b) { say('Oda dolu.'); return; }
-    const joined = await changeRoom(r => r && !r.b ? {...r,b:uid,nameB:name} : undefined,target); if(!joined.committed) throw Error('Oda dolu');
+    const joined = await changeRoom(r => { const state = r ?? current; return state && !state.b ? {...state,b:uid,nameB:name} : undefined; },target);
+    if(!joined.committed) { const latest = joined.snapshot.val(); if(latest?.b === uid || latest?.a === uid) { listen(candidate); return; } throw Error(latest?.b ? 'Oda dolu' : 'Katılma işlemi tamamlanamadı. Tekrar dene.'); }
     listen(candidate);
   });
 };
