@@ -1,62 +1,141 @@
-<!doctype html><html lang="tr"><head><meta name="MSRAI_Label_c3feb43e-95d4-42a1-ae97-85d136991a95_AI_Disclosure" content="Made with AI"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>3-2-1 Futbol Online</title><style>
-*{box-sizing:border-box}body{margin:0;background:#081c24;color:#f2fff9;font:16px system-ui,-apple-system,sans-serif}main{max-width:760px;margin:auto;padding:18px 14px 60px}h1{text-align:center;font-size:36px;margin:10px 0}h2{margin:6px 0 14px}.sub{text-align:center;color:#acd4cc;margin:0 0 22px}.card{background:#12333d;border:1px solid #34616b;border-radius:18px;padding:18px;margin:14px 0}.row{display:flex;gap:9px;flex-wrap:wrap;margin:10px 0}input,select{background:#08242d;border:1px solid #638d95;border-radius:10px;color:white;padding:12px;font:inherit;min-width:0;flex:1}button{background:#43dd95;color:#06281d;border:0;border-radius:10px;padding:12px 16px;font:inherit;font-weight:750;cursor:pointer}button.alt{background:#295563;color:white}button:disabled{opacity:.45}button:focus-visible,input:focus-visible{outline:3px solid #f9dc80;outline-offset:2px}.muted{color:#b6d2d2}.badge{background:#245560;border-radius:24px;padding:7px 12px;font-size:13px}.score{display:flex;justify-content:space-around;gap:12px;text-align:center}.score strong{font-size:34px;display:block}.clubs{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}.club{background:#194e51;border-radius:14px;padding:18px 8px;text-align:center;font-size:clamp(16px,4vw,23px);font-weight:800;overflow-wrap:anywhere}.timer{text-align:center;font-size:44px;font-weight:900;color:#5ef0ad}.msg{min-height:22px;color:#ffe2a1;margin:9px 0}.hidden{display:none!important}.suggest{display:grid;gap:5px;max-height:180px;overflow:auto}.suggest button{text-align:left;background:#245665;color:white;padding:9px}.history{padding-left:20px;color:#c4e1d9}.history li{margin:7px 0}.small{font-size:12px;color:#a7c8c5;line-height:1.6}#status{color:#ffe2a1;text-align:center;min-height:23px}label{display:block;margin:9px 0 4px}.divider{height:1px;background:#345760;margin:18px 0}@media(max-width:430px){.card{padding:14px}.row>*{flex-basis:100%}}
-</style></head><body><main><h1>⚽ 3-2-1 ONLINE</h1><p class="sub">İki takım • Ortak futbolcu • İlk 3 puan 🏆</p><p id="status" aria-live="polite">Firebase'e bağlanılıyor...</p><section id="lobby" class="card"><h2>🎮 Oyun odası</h2><label for="nickname">Oyuncu adın</label><input id="nickname" maxlength="20" placeholder="Örneğin Eren"><div class="row"><button id="create">🔑 Oda oluştur</button></div><div class="divider"></div><label for="roomCode">Arkadaşının oda kodu</label><div class="row"><input id="roomCode" maxlength="6" placeholder="6 haneli kod" inputmode="numeric"><button id="join">Odaya katıl</button></div><p class="small">Arkadaşınla aynı bağlantıyı açın. Biriniz oda oluştursun, diğeriniz kodla katılsın.</p></section><section id="game" class="hidden"><div class="card"><div class="row" style="align-items:center;justify-content:space-between"><span class="badge">Oda: <b id="code"></b></span><button id="copy" class="alt">🔗 Davet bağlantısını kopyala</button></div><div class="score"><div><span id="name0">Oyuncu 1</span><strong id="score0">0</strong></div><div><span id="name1">Oyuncu 2</span><strong id="score1">0</strong></div></div><p id="phase" class="muted" style="text-align:center"></p><div class="row"><button id="ready">✅ Hazırım</button><button id="leave" class="alt">Odadan çık</button></div></div><div class="card"><h2 style="text-align:center">İki takımda da oynamış futbolcuyu bul!</h2><div class="clubs"><div class="club" id="clubA">?</div><div class="club" id="clubB">?</div></div><div id="timer" class="timer">--</div><label for="answer">Futbolcu tahmini</label><div class="row"><input id="answer" placeholder="Futbolcu yaz..." autocomplete="off"><button id="submit">Gönder</button></div><div id="suggest" class="suggest"></div><p id="feedback" class="msg" aria-live="polite"></p><h3>Tur geçmişi</h3><ol id="history" class="history"></ol></div></section><p class="small">Bağımsız bir futbol bilgi oyunu. Her tur 15 saniye, yanlış cevapta 5 saniye bekleme. Bu sürümde önceden tanımlanmış doğrulanabilir ortak futbolcu eşleşmeleri kullanılır. İnternet bağlantısı gerekir.</p></main>
-<script type="module">
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
-import {getAuth,signInAnonymously,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {getDatabase,ref,get,set,update,onValue,runTransaction,onDisconnect,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
-const firebaseConfig={apiKey:'AIzaSyAD3g2DqIoajdXF7q4jq1IUxwYMmVofC4s',authDomain:'futbol-online-de0af.firebaseapp.com',databaseURL:'https://futbol-online-de0af-default-rtdb.firebaseio.com',projectId:'futbol-online-de0af',storageBucket:'futbol-online-de0af.firebasestorage.app',messagingSenderId:'1008113860307',appId:'1:1008113860307:web:c4a969ab08c15e53331e26'};
-const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getDatabase(app);const $=id=>document.getElementById(id);
-// Each pair is verified as a historical common-club pairing; the answer list is intentionally small for reliable judging.
-const rounds=[
-['Barcelona','PSG',['Lionel Messi','Neymar','Ousmane Dembele','Dani Alves','Rafinha Alcantara']],
-['Real Madrid','Manchester United',['Cristiano Ronaldo','Casemiro','Raphael Varane','Angel Di Maria']],
-['Chelsea','Arsenal',['Kai Havertz','Jorginho','Olivier Giroud','David Luiz','Petr Cech','Willian']],
-['Liverpool','Barcelona',['Luis Suarez','Philippe Coutinho','Javier Mascherano']],
-['Manchester City','Arsenal',['Gabriel Jesus','Oleksandr Zinchenko','Raheem Sterling']],
-['Bayern Münih','Barcelona',['Robert Lewandowski','Thiago Alcantara','Arturo Vidal','Philippe Coutinho']],
-['Dortmund','Manchester City',['Erling Haaland','Ilkay Gundogan','Jadon Sancho']],
-['Real Madrid','PSG',['Kylian Mbappe','Sergio Ramos','Keylor Navas','Angel Di Maria','Achraf Hakimi']],
-['Inter','Chelsea',['Romelu Lukaku','Christian Eriksen','Victor Moses']],
-['Galatasaray','Inter',['Mauro Icardi','Wesley Sneijder','Felipe Melo']],
-['Fenerbahçe','Manchester United',['Robin van Persie','Nani','Fred','Altay Bayindir']],
-['Beşiktaş','Liverpool',['Loris Karius','Alex Oxlade Chamberlain','Ryan Babel']],
-['Galatasaray','Chelsea',['Didier Drogba','Hakim Ziyech','Juan Mata']],
-['Napoli','PSG',['Edinson Cavani','Khvicha Kvaratskhelia','Fabian Ruiz']],
-['Roma','Liverpool',['Mohamed Salah','Alisson Becker']],
-['Tottenham','Real Madrid',['Gareth Bale','Luka Modric']],
-['Milan','Real Madrid',['Kaka','Brahim Diaz','Theo Hernandez']],
-['Juventus','Manchester United',['Paul Pogba','Cristiano Ronaldo']],
-['Ajax','Barcelona',['Frenkie de Jong','Luis Suarez','Sergino Dest']],
-['Atletico Madrid','Barcelona',['Antoine Griezmann','Luis Suarez','Memphis Depay']],
-['Arsenal','Barcelona',['Thierry Henry','Cesc Fabregas','Alexis Sanchez']],
-['Dortmund','Manchester United',['Jadon Sancho','Shinji Kagawa','Henrikh Mkhitaryan']],
-['Bayern Münih','Manchester City',['Leroy Sane','Joao Cancelo','Jerome Boateng']],
-['Galatasaray','Napoli',['Victor Osimhen','Dries Mertens']],
-['Fenerbahçe','Real Madrid',['Mesut Ozil','Roberto Carlos','Arda Guler']],
-['Beşiktaş','Roma',['Cengiz Under','Tammy Abraham']],
-['Chelsea','Manchester City',['Cole Palmer','Kevin De Bruyne','Raheem Sterling']],
-['Arsenal','Manchester United',['Robin van Persie','Alexis Sanchez']],
-['Inter','Barcelona',['Ronaldo Nazario','Zlatan Ibrahimovic','Samuel Eto o']],
-['Liverpool','Bayern Münih',['Sadio Mane','Thiago Alcantara','Xherdan Shaqiri']]
-];
-const norm=s=>(s||'').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i').replace(/[^a-z0-9]/g,'');
-let uid=null,room=null,seat=-1,unsub=null,latest=null,clock=null,joined=false,localFeedback='';const setStatus=s=>$('status').textContent=s;
-const name=()=>($('nickname').value.trim().slice(0,20)||'Oyuncu');
-function pick(index){return rounds[index%rounds.length]}
-function roomRef(code){return ref(db,'rooms/'+code)}
-async function create(){if(!uid)return;try{setStatus('Oda oluşturuluyor...');for(let tries=0;tries<8;tries++){let code=String(Math.floor(100000+Math.random()*900000));let initial={host:uid,guest:'',players:{p0:{uid,name:name(),score:0,ready:false},p1:{uid:'',name:'',score:0,ready:false}},phase:'waiting',round:0,roundIndex:Math.floor(Math.random()*rounds.length),startedAt:0,lock0:0,lock1:0,history:{},winner:-1};let r=await runTransaction(roomRef(code),v=>v===null?initial:undefined,{applyLocally:false});if(r.committed){enter(code,0);return}}setStatus('Oda kodu üretilemedi, tekrar dene.')}catch(e){setStatus('Oda hatası: '+e.message)}}
-async function join(code){if(!uid)return;code=String(code).replace(/\D/g,'').slice(0,6);if(code.length!==6){setStatus('6 haneli oda kodu gir.');return}try{let r=await runTransaction(roomRef(code),v=>{if(!v||v.phase==='finished')return;if(v.host===uid)return v;if(v.guest&&v.guest!==uid)return;v.guest=uid;v.players.p1={uid,name:name(),score:v.players.p1?.score||0,ready:false};return v},{applyLocally:false});if(!r.committed){setStatus('Oda bulunamadı veya dolu.');return}enter(code,r.snapshot.val().host===uid?0:1)}catch(e){setStatus('Katılma hatası: '+e.message)}}
-function enter(code,s){if(unsub)unsub();room=code;seat=s;joined=true;$('lobby').classList.add('hidden');$('game').classList.remove('hidden');$('code').textContent=code;setStatus('Bağlandı');unsub=onValue(roomRef(code),snap=>{latest=snap.val();if(!latest){setStatus('Oda kapatıldı.');exit();return}render() },e=>setStatus('Bağlantı hatası: '+e.message));if(clock)clearInterval(clock);clock=setInterval(tick,200);}
-function exit(){if(unsub)unsub();unsub=null;room=null;latest=null;joined=false;seat=-1;if(clock)clearInterval(clock);clock=null;$('game').classList.add('hidden');$('lobby').classList.remove('hidden')}
-async function ready(){if(!room||!latest)return;let p=latest.players['p'+seat];if(!p||p.uid!==uid)return;try{await update(ref(db,'rooms/'+room+'/players/p'+seat),{ready:!p.ready});if(seat===0&&!latest.players.p1.uid)setStatus('Arkadaşının katılmasını bekle.')}catch(e){setStatus('Hazır olma hatası: '+e.message)}}
-async function maybeStart(){if(!room||!latest||seat!==0)return;let r=latest;if(r.phase==='waiting'&&r.players.p0.ready&&r.players.p1.ready&&r.players.p1.uid){try{await runTransaction(roomRef(room),v=>{if(!v||v.phase!=='waiting'||!v.players.p0.ready||!v.players.p1.ready)return;v.phase='countdown';v.startedAt=Date.now();return v},{applyLocally:false})}catch(e){setStatus(e.message)}}}
-async function progress(){if(!room||!latest||seat!==0)return;let r=latest,elapsed=Date.now()-r.startedAt;if(r.phase==='countdown'&&elapsed>=3000){await runTransaction(roomRef(room),v=>{if(!v||v.phase!=='countdown')return;v.phase='playing';v.startedAt=Date.now();return v},{applyLocally:false})}else if(r.phase==='playing'&&elapsed>=15000){await runTransaction(roomRef(room),v=>{if(!v||v.phase!=='playing')return;v.phase='between';v.startedAt=Date.now();v.history['r'+v.round]={text:'Süre doldu',by:'',answer:pick(v.roundIndex)[2][0]};return v},{applyLocally:false})}else if(r.phase==='between'&&elapsed>=2500){await runTransaction(roomRef(room),v=>{if(!v||v.phase!=='between')return;v.round++;v.roundIndex=(v.roundIndex+7)%rounds.length;v.phase='countdown';v.startedAt=Date.now();return v},{applyLocally:false})}}
-let progressing=false;async function tick(){if(!latest||!room)return;let r=latest,ms=Date.now()-r.startedAt;let remaining=r.phase==='countdown'?Math.max(0,Math.ceil((3000-ms)/1000)):r.phase==='playing'?Math.max(0,Math.ceil((15000-ms)/1000)):null;$('timer').textContent=remaining===null?'--':remaining;if(seat===0&&!progressing){progressing=true;try{await maybeStart();await progress()}catch(e){setStatus('Tur hatası: '+e.message)}finally{progressing=false}}let lock=r['lock'+seat]||0;let blocked=r.phase!=='playing'||Date.now()<lock;$('submit').disabled=blocked;$('answer').disabled=blocked;if(r.phase==='playing'&&Date.now()<lock)$('feedback').textContent='❌ Yanlış tahmin! '+Math.ceil((lock-Date.now())/1000)+' sn ceza';else $('feedback').textContent=localFeedback}
-function render(){let r=latest;if(!r)return;for(let i=0;i<2;i++){let p=r.players['p'+i]||{};$('name'+i).textContent=p.name||'Bekleniyor...';$('score'+i).textContent=p.score||0}let pair=pick(r.roundIndex);$('clubA').textContent=pair[0];$('clubB').textContent=pair[1];$('ready').disabled=r.phase!=='waiting';$('ready').textContent=r.players['p'+seat]?.ready?'✅ Hazırsın':'✅ Hazırım';$('phase').textContent=({waiting:'Arkadaşını ve hazır olmanızı bekliyor...',countdown:'3-2-1! Hazırlan!',playing:'Ortak futbolcuyu ilk sen bul!',between:'Sonraki tur hazırlanıyor...',finished:'🏆 Kazanan: '+(r.players['p'+r.winner]?.name||'Oyuncu')})[r.phase]||r.phase;let hist=$('history');hist.replaceChildren();for(let h of Object.values(r.history||{})){let li=document.createElement('li');li.textContent=(h.by?h.by+': ':'')+h.text+' • Örnek cevap: '+h.answer;hist.prepend(li)}}
-async function submit(){if(!latest||latest.phase!=='playing'||Date.now()-latest.startedAt>=15000||Date.now()<(latest['lock'+seat]||0))return;let typed=$('answer').value.trim();if(!typed)return;let answers=pick(latest.roundIndex)[2];let correct=answers.some(a=>norm(a)===norm(typed));let round=latest.round;try{let res=await runTransaction(roomRef(room),v=>{if(!v||v.phase!=='playing'||v.round!==round||Date.now()-v.startedAt>=15000||v.players['p'+seat].uid!==uid||Date.now()<(v['lock'+seat]||0))return;if(correct){v.players['p'+seat].score++;v.history['r'+v.round]={text:'Doğru: '+typed,by:v.players['p'+seat].name,answer:typed};v.startedAt=Date.now();if(v.players['p'+seat].score>=3){v.phase='finished';v.winner=seat}else v.phase='between'}else v['lock'+seat]=Date.now()+5000;return v},{applyLocally:false});if(res.committed){localFeedback=correct?'✅ Doğru cevap!':'❌ Yanlış cevap, 5 saniye ceza';$('answer').value='';$('suggest').replaceChildren()}else localFeedback='Tur sona erdi veya tahmin kabul edilmedi.'}catch(e){setStatus('Tahmin hatası: '+e.message)}}
-const allNames=[...new Set(rounds.flatMap(r=>r[2]))].sort();function suggest(){let q=norm($('answer').value),box=$('suggest');box.replaceChildren();if(!q)return;for(let n of allNames.filter(n=>norm(n).includes(q)).slice(0,6)){let b=document.createElement('button');b.type='button';b.textContent=n;b.onclick=()=>{$('answer').value=n;box.replaceChildren()};box.append(b)}}
-$('create').onclick=create;$('join').onclick=()=>join($('roomCode').value);$('ready').onclick=ready;$('submit').onclick=submit;$('answer').oninput=suggest;$('answer').onkeydown=e=>{if(e.key==='Enter')submit()};$('leave').onclick=exit;$('copy').onclick=async()=>{let link=location.href.split('?')[0]+'?room='+room;try{await navigator.clipboard.writeText(link);setStatus('Davet bağlantısı kopyalandı!')}catch(e){setStatus('Oda kodunu arkadaşına gönder: '+room)}};
-const invite=new URLSearchParams(location.search).get('room');if(invite&&/^\d{6}$/.test(invite))$('roomCode').value=invite;
-signInAnonymously(auth).catch(e=>setStatus('Firebase giriş hatası: '+e.message));onAuthStateChanged(auth,user=>{uid=user?.uid||null;if(uid)setStatus('Hazır! Oda oluştur veya odaya katıl.')});
-</script></body></html>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3-2-1 Futbol Ortak Oyuncu</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background:#0f172a; color:#f8fafc; margin:0; padding:20px; }
+    .box { max-width:640px; margin:0 auto; background:#1e293b; border-radius:16px; padding:20px; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+    input, select, button { padding:12px; border-radius:10px; border:none; font-size:16px; }
+    input, select { flex:1; min-width:180px; background:#0f172a; color:#fff; }
+    button { background:#22c55e; color:#052e16; font-weight:700; cursor:pointer; }
+    button.secondary { background:#334155; color:#fff; }
+    .status { padding:12px; border-radius:10px; background:#0f172a; margin-top:12px; line-height:1.5; }
+    .scores { display:flex; justify-content:space-between; margin-bottom:14px; font-weight:700; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>⚽ 3-2-1 Ortak Futbolcu</h2>
+    <div class="scores">
+      <span>Oyuncu 1: <span id="s1">0</span></span>
+      <span>Tur: <span id="turn">Oyuncu 1</span></span>
+      <span>Oyuncu 2: <span id="s2">0</span></span>
+    </div>
+
+    <div class="row">
+      <select id="teamA"></select>
+      <select id="teamB"></select>
+    </div>
+
+    <div class="row">
+      <input id="playerInput" placeholder="Ortak futbolcu adını yaz (örn. Arda Turan)" />
+      <button id="checkBtn">Doğrula</button>
+    </div>
+
+    <div class="row">
+      <button class="secondary" id="newRoundBtn">Yeni Takımlar</button>
+    </div>
+
+    <div class="status" id="status">İki takımı seç ve ikisinde de oynamış ilk futbolcuyu bul!</div>
+  </div>
+
+  <script>
+    // Örnek doğrulanmış veri (ileride Firebase'den çekebilirsin)
+    const PLAYERS = [
+      { name: "Arda Turan", clubs: ["Galatasaray", "Atletico Madrid", "Barcelona"] },
+      { name: "Hakan Calhanoglu", clubs: ["Hamburger SV", "Bayer Leverkusen", "Milan", "Inter"] },
+      { name: "Mesut Ozil", clubs: ["Schalke 04", "Werder Bremen", "Real Madrid", "Arsenal", "Fenerbahce"] },
+      { name: "Samuel Eto'o", clubs: ["Real Madrid", "Mallorca", "Barcelona", "Inter", "Chelsea"] },
+      { name: "Zlatan Ibrahimovic", clubs: ["Ajax", "Juventus", "Inter", "Barcelona", "Milan", "PSG", "Manchester United"] },
+      { name: "Gheorghe Hagi", clubs: ["Real Madrid", "Barcelona", "Galatasaray"] },
+      { name: "Mario Gomez", clubs: ["Stuttgart", "Bayern Munich", "Fiorentina", "Besiktas"] },
+      { name: "Cenk Tosun", clubs: ["Gaziantepspor", "Besiktas", "Everton", "Fenerbahce"] }
+    ];
+
+    const TEAMS = [...new Set(PLAYERS.flatMap(p => p.clubs))].sort();
+    const teamA = document.getElementById("teamA");
+    const teamB = document.getElementById("teamB");
+    const statusEl = document.getElementById("status");
+    const inputEl = document.getElementById("playerInput");
+
+    let scores = [0, 0];
+    let turn = 0;
+    let usedPlayers = new Set();
+
+    function norm(str) {
+      return str
+        .toLowerCase()
+        .replace(/ı/g, "i").replace(/ğ/g, "g").replace(/ü/g, "u")
+        .replace(/ş/g, "s").replace(/ö/g, "o").replace(/ç/g, "c")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9 ]/g, "").trim();
+    }
+
+    function fillTeams() {
+      teamA.innerHTML = TEAMS.map(t => `<option value="${t}">${t}</option>`).join("");
+      teamB.innerHTML = TEAMS.map(t => `<option value="${t}">${t}</option>`).join("");
+      teamA.selectedIndex = 0;
+      teamB.selectedIndex = 1;
+    }
+
+    function updateUI() {
+      document.getElementById("s1").textContent = scores[0];
+      document.getElementById("s2").textContent = scores[1];
+      document.getElementById("turn").textContent = `Oyuncu ${turn + 1}`;
+    }
+
+    document.getElementById("checkBtn").addEventListener("click", () => {
+      const a = teamA.value;
+      const b = teamB.value;
+      const raw = inputEl.value.trim();
+      if (!raw) return;
+      if (a === b) {
+        statusEl.textContent = "İki farklı takım seçmelisin.";
+        return;
+      }
+
+      const q = norm(raw);
+      const match = PLAYERS.find(p => norm(p.name) === q);
+
+      if (!match) {
+        statusEl.textContent = `"${raw}" doğrulanmış listede bulunamadı. (Sıra diğer oyuncuya geçti)`;
+        turn = turn === 0 ? 1 : 0;
+        updateUI();
+        return;
+      }
+
+      const key = norm(match.name);
+      if (usedPlayers.has(key)) {
+        statusEl.textContent = `${match.name} daha önce söylendi! Başka bir futbolcu bul.`;
+        return;
+      }
+
+      const inA = match.clubs.includes(a);
+      const inB = match.clubs.includes(b);
+
+      if (inA && inB) {
+        usedPlayers.add(key);
+        scores[turn] += 1;
+        statusEl.textContent = `✅ Doğru! ${match.name} hem ${a} hem ${b} forması giydi. Oyuncu ${turn + 1} kazandı (+1)!`;
+        inputEl.value = "";
+      } else {
+        statusEl.textContent = `❌ ${match.name} bu iki takımda birlikte oynamamış. Sıra diğer oyuncuya geçti.`;
+        turn = turn === 0 ? 1 : 0;
+      }
+      updateUI();
+    });
+
+    document.getElementById("newRoundBtn").addEventListener("click", () => {
+      usedPlayers.clear();
+      fillTeams();
+      statusEl.textContent = "Yeni tur başladı! Takımları seç ve ortak futbolcuyu yaz.";
+    });
+
+    fillTeams();
+    updateUI();
+  </script>
+</body>
+</html>
