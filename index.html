@@ -3,47 +3,77 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3-2-1 Futbol Ortak Oyuncu</title>
+  <title>3-2-1 Online Ortak Futbolcu</title>
   <style>
-    body { font-family: system-ui, sans-serif; background:#0f172a; color:#f8fafc; margin:0; padding:20px; }
-    .box { max-width:640px; margin:0 auto; background:#1e293b; border-radius:16px; padding:20px; }
+    body { font-family: system-ui, sans-serif; background:#0f172a; color:#f8fafc; margin:0; padding:18px; }
+    .box { max-width:680px; margin:0 auto; background:#1e293b; border-radius:16px; padding:20px; }
     .row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
     input, select, button { padding:12px; border-radius:10px; border:none; font-size:16px; }
-    input, select { flex:1; min-width:180px; background:#0f172a; color:#fff; }
+    input, select { flex:1; min-width:160px; background:#0f172a; color:#fff; }
     button { background:#22c55e; color:#052e16; font-weight:700; cursor:pointer; }
     button.secondary { background:#334155; color:#fff; }
-    .status { padding:12px; border-radius:10px; background:#0f172a; margin-top:12px; line-height:1.5; }
-    .scores { display:flex; justify-content:space-between; margin-bottom:14px; font-weight:700; }
+    .card { background:#0f172a; border-radius:12px; padding:14px; margin-bottom:12px; }
+    .badge { display:inline-block; padding:4px 10px; border-radius:999px; background:#334155; font-size:13px; margin-right:6px; }
+    .log { max-height:180px; overflow:auto; font-size:14px; line-height:1.5; }
   </style>
 </head>
 <body>
   <div class="box">
-    <h2>⚽ 3-2-1 Ortak Futbolcu</h2>
-    <div class="scores">
-      <span>Oyuncu 1: <span id="s1">0</span></span>
-      <span>Tur: <span id="turn">Oyuncu 1</span></span>
-      <span>Oyuncu 2: <span id="s2">0</span></span>
+    <h2>⚽ 3-2-1 Online Oda</h2>
+
+    <div class="card" id="lobby">
+      <div class="row">
+        <button id="createBtn">Oda Kur</button>
+        <input id="codeInput" placeholder="Oda kodu (örn. ABC12)" maxlength="6" />
+        <button class="secondary" id="joinBtn">Odaya Gir</button>
+      </div>
+      <div id="lobbyStatus">Bağlanıyor...</div>
     </div>
 
-    <div class="row">
-      <select id="teamA"></select>
-      <select id="teamB"></select>
-    </div>
+    <div class="card" id="game" style="display:none;">
+      <div class="row" style="justify-content:space-between; align-items:center;">
+        <div>
+          <span class="badge">Oda: <strong id="roomCode">-</strong></span>
+          <span class="badge">Sen: <strong id="myRole">-</strong></span>
+          <span class="badge">Sıra: <strong id="turnLabel">-</strong></span>
+        </div>
+        <button class="secondary" id="leaveBtn">Çık</button>
+      </div>
 
-    <div class="row">
-      <input id="playerInput" placeholder="Ortak futbolcu adını yaz (örn. Arda Turan)" />
-      <button id="checkBtn">Doğrula</button>
-    </div>
+      <div class="row" style="font-weight:700;">
+        <span>Host Skor: <span id="scoreHost">0</span></span>
+        <span>Misafir Skor: <span id="scoreGuest">0</span></span>
+      </div>
 
-    <div class="row">
-      <button class="secondary" id="newRoundBtn">Yeni Takımlar</button>
-    </div>
+      <div class="row">
+        <select id="teamHost"></select>
+        <select id="teamGuest"></select>
+        <button class="secondary" id="saveTeamsBtn">Takımları Kaydet</button>
+      </div>
 
-    <div class="status" id="status">İki takımı seç ve ikisinde de oynamış ilk futbolcuyu bul!</div>
+      <div class="row">
+        <input id="guessInput" placeholder="Ortak futbolcu yaz (örn. Arda Turan)" />
+        <button id="guessBtn">Tahmin Et</button>
+      </div>
+
+      <div class="log" id="logBox"></div>
+    </div>
   </div>
 
-  <script>
-    // Örnek doğrulanmış veri (ileride Firebase'den çekebilirsin)
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getDatabase, ref, set, get, update, onValue, push } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    // BURAYI KENDİ FIREBASE BİLGİLERİNLE DOLDUR
+    const FIREBASE_CONFIG = {
+      apiKey: "BURAYA_API_KEY",
+      authDomain: "BURAYA_AUTH_DOMAIN",
+      databaseURL: "BURAYA_DATABASE_URL",
+      projectId: "BURAYA_PROJECT_ID",
+      appId: "BURAYA_APP_ID"
+    };
+
     const PLAYERS = [
       { name: "Arda Turan", clubs: ["Galatasaray", "Atletico Madrid", "Barcelona"] },
       { name: "Hakan Calhanoglu", clubs: ["Hamburger SV", "Bayer Leverkusen", "Milan", "Inter"] },
@@ -54,88 +84,101 @@
       { name: "Mario Gomez", clubs: ["Stuttgart", "Bayern Munich", "Fiorentina", "Besiktas"] },
       { name: "Cenk Tosun", clubs: ["Gaziantepspor", "Besiktas", "Everton", "Fenerbahce"] }
     ];
-
     const TEAMS = [...new Set(PLAYERS.flatMap(p => p.clubs))].sort();
-    const teamA = document.getElementById("teamA");
-    const teamB = document.getElementById("teamB");
-    const statusEl = document.getElementById("status");
-    const inputEl = document.getElementById("playerInput");
 
-    let scores = [0, 0];
-    let turn = 0;
-    let usedPlayers = new Set();
+    const app = initializeApp(FIREBASE_CONFIG);
+    const auth = getAuth(app);
+    const db = getDatabase(app);
+
+    let uid = null;
+    let roomCode = null;
+    let myRole = null; // "host" | "guest"
+    let roomData = null;
+
+    const lobbyStatus = document.getElementById("lobbyStatus");
+    const teamHost = document.getElementById("teamHost");
+    const teamGuest = document.getElementById("teamGuest");
 
     function norm(str) {
-      return str
-        .toLowerCase()
-        .replace(/ı/g, "i").replace(/ğ/g, "g").replace(/ü/g, "u")
-        .replace(/ş/g, "s").replace(/ö/g, "o").replace(/ç/g, "c")
+      return str.toLowerCase()
+        .replace(/ı/g,"i").replace(/ğ/g,"g").replace(/ü/g,"u")
+        .replace(/ş/g,"s").replace(/ö/g,"o").replace(/ç/g,"c")
         .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^a-z0-9 ]/g, "").trim();
+        .replace(/[^a-z0-9 ]/g,"").trim();
     }
 
-    function fillTeams() {
-      teamA.innerHTML = TEAMS.map(t => `<option value="${t}">${t}</option>`).join("");
-      teamB.innerHTML = TEAMS.map(t => `<option value="${t}">${t}</option>`).join("");
-      teamA.selectedIndex = 0;
-      teamB.selectedIndex = 1;
+    function fillSelects() {
+      const opts = TEAMS.map(t => `<option value="${t}">${t}</option>`).join("");
+      teamHost.innerHTML = opts;
+      teamGuest.innerHTML = opts;
     }
+    fillSelects();
 
-    function updateUI() {
-      document.getElementById("s1").textContent = scores[0];
-      document.getElementById("s2").textContent = scores[1];
-      document.getElementById("turn").textContent = `Oyuncu ${turn + 1}`;
-    }
-
-    document.getElementById("checkBtn").addEventListener("click", () => {
-      const a = teamA.value;
-      const b = teamB.value;
-      const raw = inputEl.value.trim();
-      if (!raw) return;
-      if (a === b) {
-        statusEl.textContent = "İki farklı takım seçmelisin.";
-        return;
-      }
-
-      const q = norm(raw);
-      const match = PLAYERS.find(p => norm(p.name) === q);
-
-      if (!match) {
-        statusEl.textContent = `"${raw}" doğrulanmış listede bulunamadı. (Sıra diğer oyuncuya geçti)`;
-        turn = turn === 0 ? 1 : 0;
-        updateUI();
-        return;
-      }
-
-      const key = norm(match.name);
-      if (usedPlayers.has(key)) {
-        statusEl.textContent = `${match.name} daha önce söylendi! Başka bir futbolcu bul.`;
-        return;
-      }
-
-      const inA = match.clubs.includes(a);
-      const inB = match.clubs.includes(b);
-
-      if (inA && inB) {
-        usedPlayers.add(key);
-        scores[turn] += 1;
-        statusEl.textContent = `✅ Doğru! ${match.name} hem ${a} hem ${b} forması giydi. Oyuncu ${turn + 1} kazandı (+1)!`;
-        inputEl.value = "";
+    onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        uid = user.uid;
+        lobbyStatus.textContent = "Hazır! Oda kur veya koda gir.";
       } else {
-        statusEl.textContent = `❌ ${match.name} bu iki takımda birlikte oynamamış. Sıra diğer oyuncuya geçti.`;
-        turn = turn === 0 ? 1 : 0;
+        try {
+          await signInAnonymously(auth);
+        } catch (e) {
+          lobbyStatus.textContent = "Auth hatası: Firebase'de Anonymous girişi aç.";
+        }
       }
-      updateUI();
     });
 
-    document.getElementById("newRoundBtn").addEventListener("click", () => {
-      usedPlayers.clear();
-      fillTeams();
-      statusEl.textContent = "Yeni tur başladı! Takımları seç ve ortak futbolcuyu yaz.";
-    });
+    function randCode() {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      return Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+    }
 
-    fillTeams();
-    updateUI();
-  </script>
-</body>
-</html>
+    document.getElementById("createBtn").onclick = async () => {
+      if (!uid) return;
+      const code = randCode();
+      const rRef = ref(db, `rooms/${code}`);
+      await set(rRef, {
+        host: uid,
+        guest: null,
+        phase: "waiting",
+        round: 1,
+        roundIndex: 0,
+        startedAt: Date.now(),
+        winner: null,
+        turn: "host",
+        teams: { host: TEAMS[0], guest: TEAMS[1] },
+        scores: { host: 0, guest: 0 },
+        used: {}
+      });
+      attachRoom(code, "host");
+    };
+
+    document.getElementById("joinBtn").onclick = async () => {
+      if (!uid) return;
+      const code = document.getElementById("codeInput").value.trim().toUpperCase();
+      if (!code) return;
+      const rRef = ref(db, `rooms/${code}`);
+      const snap = await get(rRef);
+      if (!snap.exists()) {
+        lobbyStatus.textContent = "Oda bulunamadı.";
+        return;
+      }
+      const val = snap.val();
+      if (val.host === uid) {
+        attachRoom(code, "host");
+        return;
+      }
+      if (val.guest && val.guest !== uid) {
+        lobbyStatus.textContent = "Oda dolu.";
+        return;
+      }
+      await update(rRef, { guest: uid, phase: "playing" });
+      attachRoom(code, "guest");
+    };
+
+    function attachRoom(code, role) {
+      roomCode = code;
+      myRole = role;
+      document.getElementById("lobby").style.display = "none";
+      document.getElementById("game").style.display = "block";
+      document.getElementById("roomCode").textContent = code;
+      document.getElementById("my
