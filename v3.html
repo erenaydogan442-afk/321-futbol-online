@@ -87,13 +87,30 @@ const duration = r => 3000 + 1000*(r.duration || 20);
 const settings = () => ({duration:Number(byId("duration").value),limit:Number(byId("limit").value),triesA:0,triesB:0});
 const left = (r,slot) => r.limit ? Math.max(0,r.limit-(r[slot==="a"?"triesA":"triesB"]||0)) : Infinity;
 const showSettings = (r,slot) => {byId("settings").textContent=`Tur: ${r.duration||20} sn | Deneme: ${r.limit||"S\u0131n\u0131rs\u0131z"}`;byId("attempts").textContent=r.phase==="play"?`Kalan hakk\u0131n: ${r.limit?left(r,slot):"S\u0131n\u0131rs\u0131z"}`:"";};
-const startState = (uid,name) => ({ ...settings(), nameA:name,nameB:'',a:uid,b:'',x:0,y:0,n:1,round:1,phase:'select',triesA:0,triesB:0,t:0,end:0,winner:'',answer:'',readyA:false,readyB:false, nextA:false,nextB:false,totalA:0,totalB:0 });
+const startState = (uid,name) => ({ lastAction:serverTimestamp(), ...settings(), nameA:name,nameB:'',a:uid,b:'',x:0,y:0,n:1,round:1,phase:'select',triesA:0,triesB:0,t:0,end:0,winner:'',answer:'',readyA:false,readyB:false, nextA:false,nextB:false,totalA:0,totalB:0 });
 
 let auth, accountName, pairAnswers = null, db, uid, teams, leagues, teamLeagues, code, room, stopRoom;
 let offset = 0;
 const savedRoomKey = () => 'f321v3-room-'+uid;
 function savedRoom(){return localStorage.getItem(savedRoomKey()) || sessionStorage.getItem('f321v3-room');}
-function refreshResume(){show('resume',!!(bot || savedRoom()));}
+const IDLE_MS=180000;
+const expiredRoom=r=>!!r && (r.phase==='closed'||(typeof r.lastAction==='number' && now()-r.lastAction>=IDLE_MS));
+let resumeBusy=false;
+function forgetRoom(){localStorage.removeItem(savedRoomKey());sessionStorage.removeItem('f321v3-room');}
+async function refreshResume(){
+ if(!uid||resumeBusy)return;
+ if(bot && Date.now()-bot.lastAction>=IDLE_MS)bot=null;
+ if(bot){show('resume',true);return;}
+ const saved=savedRoom(); if(!saved){show('resume',false);return;}
+ resumeBusy=true;
+ try{const target=path('rooms/'+saved);const r=(await get(target)).val();
+ if(savedRoom()!==saved)return;
+ if(!r||![r.a,r.b].includes(uid)||expiredRoom(r)){forgetRoom();show('resume',false);if(r&&expiredRoom(r)&&r.phase!=='closed')await closeIdle(target);}
+ else show('resume',true);
+ }catch(e){/* retain saved room on temporary network failure */}finally{resumeBusy=false;}
+}
+async function closeIdle(target){return changeRoom(r=>r&&r.phase!=='closed'&&expiredRoom(r)?{...r,phase:'closed'}:undefined,target,false,true);}
+
 byId('resume').onclick=()=>{if(bot){show('copy',false);byId('roomCode').textContent='BOT';show('lobby',false);show('game',true);renderBot();}else if(savedRoom())listen(savedRoom());};
 const used = r => r?.usedTeams || {};
 const teamKey = id => String(teams?.[id] || id).normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/ı/g,'i').replace(/[^a-z0-9]/g,'');
@@ -111,7 +128,7 @@ function extras(r,isBot=false){
  if(signature!==chatSignature){chatSignature=signature;const log=byId('chatLog');log.replaceChildren();for(const m of Object.values(r.chat||{})){const line=document.createElement('div');line.textContent=(m.slot==='a'?r.nameA:r.nameB)+': '+m.text;log.append(line);}log.scrollTop=log.scrollHeight;}
  for(const opt of byId('team').options){opt.disabled=blocked(r,opt.value);if(opt.value)opt.textContent=teams[opt.value]+(opt.disabled?' (Kullanıldı)':'');if(opt.disabled&&opt.selected)byId('team').value='';}
 }
-byId('resetTeams').onclick=()=>{if(bot){bot.usedTeams={};renderBot();return;}changeRoom(r=>{if(!r||r.phase!=='select'||!r.b||r.readyA||r.readyB)return;const slot=seat(r);if(r.resetOffer===slot)return;return r.resetOffer?{...r,usedTeams:{},resetOffer:''}:{...r,resetOffer:slot};}).catch(e=>say(e.message));};
+byId('resetTeams').onclick=()=>{if(bot){bot.usedTeams={};bot.lastAction=Date.now();renderBot();return;}changeRoom(r=>{if(!r||r.phase!=='select'||!r.b||r.readyA||r.readyB)return;const slot=seat(r);if(r.resetOffer===slot)return;return r.resetOffer?{...r,usedTeams:{},resetOffer:''}:{...r,resetOffer:slot};}).catch(e=>say(e.message));};
 byId('rejectReset').onclick=()=>changeRoom(r=>r?.resetOffer&&r.resetOffer!==seat(r)?{...r,resetOffer:''}:undefined).catch(e=>say(e.message));
 byId('chatForm').onsubmit=async e=>{e.preventDefault();const input=byId('chatText'),msg=input.value.trim();if(!room?.b||!msg||msg.length>200)return;const key=Date.now()+'_'+crypto.randomUUID();try{await changeRoom(r=>{if(!r?.b||![r.a,r.b].includes(uid))return;const chat={...r.chat,[key]:{slot:seat(r),text:msg}};const keys=Object.keys(chat).sort();while(keys.length>50)delete chat[keys.shift()];return {...r,chat};});input.value='';}catch(e){say(e.message);}};
 let phaseKey = '';
@@ -130,9 +147,13 @@ const readyField = state => seat(state) === 'a' ? 'readyA' : 'readyB';
 const pickRef = (roomCode, epoch, slot) => path('picks/' + roomCode + '/' + epoch + '/' + slot);
 const forbidden = error => /permission.denied/i.test(error.code || error.message || '');
 
-async function changeRoom(edit, target = roomRef()) {
+async function changeRoom(edit, target = roomRef(), activity=true, closing=false) {
   await get(target);
-  return runTransaction(target, edit, { applyLocally:false });
+  return runTransaction(target, r=>{
+    if(!closing && expiredRoom(r))return;
+    const next=edit(r);if(next===undefined)return;
+    return activity?{...next,lastAction:serverTimestamp()}:next;
+  }, { applyLocally:false });
 }
 
 function listen(roomCode) {
@@ -149,6 +170,7 @@ function listen(roomCode) {
       say('Odaya ula\u015f\u0131lamad\u0131.');
       return;
     }
+    if(expiredRoom(next)){const target=roomRef();forgetRoom();leaveRoom();say('Oda 3 dakika hareketsizlik nedeniyle kapandi.');if(next.phase!=='closed')void closeIdle(target).catch(()=>{});return;}
     const key = next.n + ':' + next.phase;
     if (key !== phaseKey) {
       if (!room || room.n !== next.n) {
@@ -161,6 +183,7 @@ function listen(roomCode) {
       say('');
     }
     room = next;
+    if(typeof next.lastAction!=='number')void changeRoom(r=>r&&typeof r.lastAction!=='number'?{...r,lastAction:serverTimestamp()}:undefined,roomRef(),false).catch(()=>{});
     render();
   }, () => { leaveRoom(); say('Odaya eri\u015filemedi.'); });
 }
@@ -222,6 +245,7 @@ byId('join').onsubmit = event => {
     if (!/^[A-Z0-9]{6}$/.test(candidate)) { say('6 karakterli oda kodunu gir.'); return; }
     const target = path('rooms/' + candidate);
     const current = (await get(target)).val();
+    if (expiredRoom(current)) {say('Oda zaman asimina ugradi.');return;}
     if (!current) { say('Oda bulunamad\u0131.'); return; }
     if (current.a === uid || current.b === uid) { listen(candidate); return; }
     if (current.b) { say('Oda dolu.'); return; }
@@ -301,7 +325,7 @@ async function loadPicks() {
       pairAnswers = (await get(path('catalog/answers/'+pair))).val() || {};
       if(code!==targetCode || room?.n!==epoch)return;
       revealed = teams[left.val()] + ' \u00d7 ' + teams[right.val()];
-      await changeRoom(r=>r?.n===epoch && ['play','result','same','empty'].includes(r.phase) && (!used(r)[left.val()] || !used(r)[right.val()]) ? {...r,usedTeams:{...used(r),[left.val()]:true,[right.val()]:true}}:undefined, path('rooms/'+targetCode));
+      await changeRoom(r=>r?.n===epoch && ['play','result','same','empty'].includes(r.phase) && (!used(r)[left.val()] || !used(r)[right.val()]) ? {...r,usedTeams:{...used(r),[left.val()]:true,[right.val()]:true}}:undefined, path('rooms/'+targetCode),false);
     }
   } catch (error) {
     if (!forbidden(error) && code === targetCode) say('Tak\u0131mlar y\u00fcklenemedi. Yeniden deneniyor.');
@@ -318,7 +342,7 @@ async function advance() {
   coordinating = true;
   nextAttempt = now() + 650;
   const target = roomRef();
-  const attempt = edit => changeRoom(current => current?.n === observed.n && current.phase === observed.phase ? edit(current) : undefined,target);
+  const attempt = edit => changeRoom(current => current?.n === observed.n && current.phase === observed.phase ? edit(current) : undefined,target,false);
   try {
     if (initial) {
       await attempt(state => ({...state,phase:'play',t:serverTimestamp()}));
@@ -336,8 +360,9 @@ async function advance() {
 }
 
 function render() {
-  if (bot) { renderBot(); return; }
+  if (bot) { if(Date.now()-bot.lastAction>=IDLE_MS){bot=null;leaveRoom();say('Bot maci zaman asimina ugradi.');return;} if(!byId('game').hidden)renderBot(); return; }
   if (!room) return;
+  if(expiredRoom(room)){const target=roomRef();forgetRoom();leaveRoom();say('Oda 3 dakika hareketsizlik nedeniyle kapandi.');void closeIdle(target).catch(()=>{});return;}
   extras(room);
   const ownSeat = seat(room);
   showSettings(room,ownSeat);
@@ -369,7 +394,7 @@ function render() {
   else if (phase === 'result') message = room.winner ? (room.winner === ownSeat ? 'Turu kazand\u0131n!' : 'Turu rakibin kazand\u0131.') : 'Tur bitti. Puan yok.';
   if (byId('status').textContent !== message) byId('status').textContent = message;
   if (!revealed && (active || phase === 'result')) void loadPicks();
-  if(active && revealed && pairAnswers && (!Object.keys(pairAnswers).length || revealed.split(' \u00d7 ')[0]===revealed.split(' \u00d7 ')[1])) void changeRoom(r=>r?.n===room?.n && r.phase==='play'?{...r,phase:revealed.split(' \u00d7 ')[0]===revealed.split(' \u00d7 ')[1]?'same':'empty',end:serverTimestamp()}:undefined).catch(()=>{});
+  if(active && revealed && pairAnswers && (!Object.keys(pairAnswers).length || revealed.split(' \u00d7 ')[0]===revealed.split(' \u00d7 ')[1])) void changeRoom(r=>r?.n===room?.n && r.phase==='play'?{...r,phase:revealed.split(' \u00d7 ')[0]===revealed.split(' \u00d7 ')[1]?'same':'empty',end:serverTimestamp()}:undefined,roomRef(),false).catch(()=>{});
   const result=['same','empty','result'].includes(phase);
   const voted=room[ownSeat==='a'?'nextA':'nextB'];
   show('continue',result&&!finished);show('rematch',result&&finished);
@@ -394,7 +419,7 @@ byId('botStart').onclick=async()=>{
     if(!botCatalog) botCatalog=(await get(path('catalog/answers'))).val();
     if(!botCatalog || !Object.keys(botCatalog).length) throw Error('Cevap katalogu bulunamadi.');
     stopRoom?.();stopRoom=null;room=null;code=null;
-    bot={...settings(),level:byId('botLevel').value,x:0,y:0,totalA:0,totalB:0,round:1,phase:'select'};
+    bot={lastAction:Date.now(),...settings(),level:byId('botLevel').value,x:0,y:0,totalA:0,totalB:0,round:1,phase:'select'};
     show('lobby',false);show('game',true);show('copy',false);byId('roomCode').textContent='BOT';say('');renderBot();
   } catch(e){say(e.message);} finally{button.disabled=false;}
 };
@@ -404,6 +429,7 @@ function botPick(){
   if(!Object.hasOwn(teams,selected)||blocked(bot,selected))return;
   const candidates=Object.keys(teams).filter(id=>id!==selected && !blocked(bot,id) && Object.keys(botCatalog[[id,selected].sort().join('_')]||{}).length);
   if(!candidates.length){say('Bu takim icin ortak futbolcu bulunamadi. Baska takim sec.');return;}
+  bot.lastAction=Date.now();
   const rival=randomItem(candidates);
   bot.usedTeams={...used(bot),[selected]:true,[rival]:true};
   bot.answers=botCatalog[[rival,selected].sort().join('_')];
@@ -428,10 +454,11 @@ function botTick(){
 function botGuess(){
   botTick();if(!bot||bot.phase!=='play'||Date.now()<bot.t+3000)return;
   const answer=matchAnswer(normalize(byId('guess').value),bot.answers);
-  if(!normalize(byId('guess').value)||left(bot,'a')===0)return; if(answer)botFinish('a',answer);else {bot.triesA++;byId('guess').value='';say('Cevap kabul edilmedi.');renderBot();}
+  if(!normalize(byId('guess').value)||left(bot,'a')===0)return; bot.lastAction=Date.now();if(answer)botFinish('a',answer);else {bot.triesA++;byId('guess').value='';say('Cevap kabul edilmedi.');renderBot();}
 }
 function botNext(){
   if(!bot||bot.phase!=='result')return;
+  bot.lastAction=Date.now();
   if(Math.max(bot.x,bot.y)>=3){bot.x=bot.y=0;bot.round=1;bot.usedTeams={};}else bot.round++;
   bot.phase='select';bot.answers=null;bot.clubs='';bot.winner='';bot.answer=null;byId('team').value='';say('');renderBot();
 }
@@ -476,6 +503,8 @@ async function init(){
   byId('botStart').disabled=false;
   refreshResume();
   setInterval(render,150);
+  setInterval(()=>{if(!byId('lobby').hidden)void refreshResume();},3000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();if(!byId('lobby').hidden)void refreshResume();}});
 }
 init().catch(error => say('Ba\u011flant\u0131 kurulamad\u0131: ' + error.message));
 </script>
