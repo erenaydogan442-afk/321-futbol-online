@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101a14">
+<title>3-2-1 Futbol</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101a14;color:#f1f5ed}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;min-height:100svh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 0%,#263c27,transparent 70%)}
+main{width:min(100%,620px);padding:clamp(18px,5vw,38px);background:#17231b;border:1px solid #3a4d3c;border-radius:25px}
+h1{font-size:clamp(2.5rem,9vw,4.6rem);line-height:1;margin:0 0 26px;letter-spacing:-.07em;color:#e4fa9e}
+h2{margin:0;font-size:1.05rem}
+label{display:grid;gap:8px;font-weight:600}
+button,input,select{font:inherit;border-radius:10px;padding:12px;min-height:46px}
+input,select{background:#101a14;border:1px solid #58715b;color:inherit;width:100%;min-width:0}
+button{background:#d5ef8c;color:#172313;font-weight:750;border:none;cursor:pointer}
+button.subtle{background:#293b2c;color:inherit}
+button:disabled{opacity:.5;cursor:default}
+form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}
+.score div,.board{border-radius:14px;background:#223326;padding:14px;text-align:center}
+.score strong,.clock{display:block;color:#e4fa9e;font-size:2rem;font-variant-numeric:tabular-nums}
+.board{min-height:100px;display:grid;align-content:center;gap:7px}
+#count{font-size:clamp(3rem,16vw,7rem);line-height:1;font-weight:850}
+#clubs{font-size:clamp(1.16rem,5vw,1.75rem);font-weight:800;margin:0}
+#notice{min-height:1.5em;color:#f9db8f;margin-bottom:0}
+:focus-visible{outline:2px solid #e4fa9e;outline-offset:3px}
+</style>
+</head>
+<body>
+<main>
+<h1>3-2-1 Futbol</h1>
+<section id="account"><label>E-posta<input id="email" type="email"></label><label>Åifre<input id="password" type="password" minlength="6"></label><p><button id="login">GiriÅ yap</button> <button id="register">Hesap oluÅtur</button></p><label>Yeni hesap kullanÄ±cÄ± adÄ±<input id="newName" maxlength="24"></label></section><section id="lobby" hidden>
+  <label>Kullan&#305;c&#305; ad&#305;n <input id="nickname" maxlength="24" autocomplete="nickname" required></label>
+  <p><button id="logout" class="subtle">ÃÄ±kÄ±Å yap</button></p><p><button id="create" disabled>Oda kur</button></p>
+  <form id="join">
+    <label>Oda kodu <input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" required placeholder="&#214;rn. ABC123"></label>
+    <button id="joinButton" class="subtle" disabled>Odaya gir</button>
+  </form>
+</section>
+<section id="game" hidden>
+  <div class="row"><h2>Oda <span id="roomCode"></span></h2><button class="subtle" id="copy">Kodu kopyala</button></div>
+  <div class="score"><div><span id="myName">Sen</span><strong id="mine">0</strong></div><div><span id="otherName">Rakip</span><strong id="other">0</strong></div></div>
+  <div class="board">
+    <h2 id="round"></h2>
+    <div id="status" aria-live="polite"></div>
+    <div class="clock" id="count" hidden></div>
+    <div class="clock" id="clock" hidden></div>
+    <p id="clubs" hidden></p>
+  </div>
+  <form id="pickForm" hidden>
+    <label>Lig <select id="league" required></select></label>
+    <label>Tak&#305;m&#305;n <select id="team" required><option value="">Tak&#305;m se&#231;</option></select></label>
+    <button id="ready">Haz&#305;r</button>
+  </form>
+  <form id="guessForm" hidden>
+    <label>Ortak futbolcu <input id="guess" maxlength="80" autocomplete="off" required></label>
+    <button id="send">G&#246;nder</button>
+  </form>
+  <p id="total"></p><p id="answers"></p><button id="continue" hidden>Devam et</button><button id="rematch" hidden>Tekrar oyna</button><p><button id="leave" class="subtle">Lobiye d&#246;n</button></p>
+</section>
+<p id="notice" role="status">Ba&#287;lan&#305;yor&#8230;</p>
+</main>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import { getDatabase, ref, get, set, onValue, runTransaction, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
+
+const firebaseConfig = {
+  "apiKey": "AIzaSyAD3g2DqIoajdXF7q4jq1IUxwYMmVofC4s",
+  "authDomain": "futbol-online-de0af.firebaseapp.com",
+  "databaseURL": "https://futbol-online-de0af-default-rtdb.firebaseio.com",
+  "projectId": "futbol-online-de0af",
+  "storageBucket": "futbol-online-de0af.firebasestorage.app",
+  "messagingSenderId": "1008113860307",
+  "appId": "1:1008113860307:web:c4a969ab08c15e53331e26",
+  "measurementId": "G-4D89MJTNDW"
+};
+
+const byId = id => document.getElementById(id);
+const show = (id, visible) => { byId(id).hidden = !visible; };
+const say = message => { byId('notice').textContent = message; };
+const normalize = value => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replaceAll('\u0131','i').replace(/[^a-z0-9]/g,'');
+const startState = (uid,name) => ({ nameA:name,nameB:'',a:uid,b:'',x:0,y:0,n:1,round:1,phase:'select',t:0,end:0,winner:'',answer:'',readyA:false,readyB:false, nextA:false,nextB:false,totalA:0,totalB:0 });
+
+let auth, accountName, pairAnswers = null, db, uid, teams, leagues, teamLeagues, code, room, stopRoom;
+let offset = 0;
+let phaseKey = '';
+let revealed = null;
+let loadingPicks = false;
+let nextRevealAttempt = 0;
+let coordinating = false;
+let nextAttempt = 0;
+let entering = false;
+const now = () => Date.now() + offset;
+const path = child => ref(db, 'f321v3/' + child);
+const roomRef = () => path('rooms/' + code);
+const updatedRoom = state => typeof state?.nameA === 'string';
+const seat = state => state.a === uid ? 'a' : 'b';
+const readyField = state => seat(state) === 'a' ? 'readyA' : 'readyB';
+const pickRef = (roomCode, epoch, slot) => path('picks/' + roomCode + '/' + epoch + '/' + slot);
+const forbidden = error => /permission.denied/i.test(error.code || error.message || '');
+
+function changeRoom(edit, target = roomRef()) {
+  return runTransaction(target, edit, { applyLocally:false });
+}
+
+function listen(roomCode) {
+  code = roomCode;
+  byId('roomCode').textContent = code;
+  show('lobby',false);
+  show('game',true);
+  sessionStorage.setItem('f321v3-room',code);
+  stopRoom = onValue(roomRef(), snapshot => {
+    const next = snapshot.val();
+    if (!next || (next.a !== uid && next.b !== uid)) {
+      leaveRoom();
+      say('Odaya ula\u015f\u0131lamad\u0131.');
+      return;
+    }
+    const key = next.n + ':' + next.phase;
+    if (key !== phaseKey) {
+      if (!room || room.n !== next.n) {
+        revealed = null; pairAnswers = null;
+        nextRevealAttempt = 0;
+        byId('team').value = '';
+        byId('guess').value = '';
+      }
+      phaseKey = key;
+      say('');
+    }
+    room = next;
+    render();
+  }, () => { leaveRoom(); say('Odaya eri\u015filemedi.'); });
+}
+
+function leaveRoom() {
+  stopRoom?.();
+  stopRoom = null;
+  room = null;
+  code = null;
+  phaseKey = '';
+  revealed = null;
+  sessionStorage.removeItem('f321v3-room');
+  show('game',false);
+  show('lobby',true);
+  say('');
+}
+
+async function enter(operation) {
+  if (entering) return;
+  const name = accountName;
+  if (name.length < 2 || name.length > 24) {
+    say('2 ile 24 karakter aras\u0131nda bir kullan\u0131c\u0131 ad\u0131 yaz.');
+    byId('nickname').focus();
+    return;
+  }
+  localStorage.setItem('f321-name',name);
+  entering = true;
+  byId('create').disabled = byId('joinButton').disabled = true;
+  say('');
+  try { await operation(name); }
+  catch (error) { say(forbidden(error) ? 'Oda dolu veya eri\u015fim kapal\u0131.' : 'Oda a\u00e7\u0131lamad\u0131: ' + error.message); }
+  finally {
+    entering = false;
+    byId('create').disabled = byId('joinButton').disabled = false;
+  }
+}
+
+byId('create').onclick = () => enter(async name => {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt=0; attempt<5; attempt++) {
+    const candidate = Array.from(crypto.getRandomValues(new Uint8Array(6)), number => alphabet[number % alphabet.length]).join('');
+    try {
+      const target = path('rooms/' + candidate);
+      const existing = await get(target);
+      if (existing.exists()) continue;
+      await set(target,startState(uid,name));
+      listen(candidate);
+      return;
+    } catch (error) { if (!forbidden(error)) throw error; }
+  }
+  say('Oda olu\u015fturulamad\u0131. Firebase kurallar\u0131n\u0131 kontrol et.');
+});
+
+byId('join').onsubmit = event => {
+  event.preventDefault();
+  enter(async name => {
+    const candidate = byId('code').value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(candidate)) { say('6 karakterli oda kodunu gir.'); return; }
+    const target = path('rooms/' + candidate);
+    const current = (await get(target)).val();
+    if (!current) { say('Oda bulunamad\u0131.'); return; }
+    if (current.a === uid || current.b === uid) { listen(candidate); return; }
+    if (current.b) { say('Oda dolu.'); return; }
+    const joined = await changeRoom(r => r && !r.b ? {...r,b:uid,nameB:name} : undefined,target); if(!joined.committed) throw Error('Oda dolu');
+    listen(candidate);
+  });
+};
+
+byId('leave').onclick = leaveRoom;
+byId('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(code); say('Oda kodu kopyaland\u0131.'); }
+  catch { say('Oda kodu ' + code); }
+};
+
+byId('pickForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!room || room.phase !== 'select' || !room.b || room[readyField(room)]) return;
+  const selected = byId('team').value;
+  if (!Object.hasOwn(teams,selected)) return;
+  const targetCode = code;
+  const epoch = room.n;
+  const slot = seat(room);
+  const field = readyField(room);
+  const choice = pickRef(targetCode,epoch,slot);
+  const target = roomRef();
+  byId('ready').disabled = true;
+  try {
+    if (!(await get(choice)).exists()) {
+      try { await set(choice,selected); }
+      catch (error) { if (!forbidden(error) || !(await get(choice)).exists()) throw error; }
+    }
+    await changeRoom(state => state?.n === epoch && state.phase === 'select' && !state[field] ? { ...state,[field]:true } : undefined,target);
+  } catch (error) { if (code === targetCode && room?.n === epoch) say('Tak\u0131m kaydedilemedi. Tekrar dene.'); }
+  finally { byId('ready').disabled = false; }
+};
+
+byId('guessForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!room || room.phase !== 'play' || !revealed || now() >= room.t + 23000 || byId('send').disabled) return;
+  const input = byId('guess');
+  const typed = normalize(input.value);
+  const answer = matchAnswer(typed,pairAnswers);
+  if(!answer){say("Cevap kabul edilmedi. Tekrar dene!");return;}
+  if (!answer || answer.length > 80) { say('Bir futbolcu ad\u0131 yaz.'); return; }
+  const epoch = room.n;
+  const targetCode = code;
+  const slot = seat(room);
+  const score = slot === 'a' ? 'x' : 'y';
+  byId('send').disabled = true;
+  say('');
+  try {
+    await changeRoom(state => state?.n === epoch && state.phase === 'play' ? {
+      ...state, phase:'result', winner:slot, [score]:state[score]+1, answer, totalA:state.totalA+(slot==='a' && state.x===2?1:0), totalB:state.totalB+(slot==='b' && state.y===2?1:0), end:serverTimestamp()
+    } : undefined);
+  } catch (error) {
+    if (code === targetCode && room?.n === epoch && room.phase === 'play' && now() < room.t + 23000) {
+      say(forbidden(error) ? 'Cevap kabul edilmedi. Tekrar dene!' : 'Cevap g\u00f6nderilemedi. Tekrar dene.');
+      input.select();
+    }
+  } finally { byId('send').disabled = false; }
+};
+
+async function loadPicks() {
+  if (loadingPicks || !room || now() < nextRevealAttempt) return;
+  nextRevealAttempt = now() + 550;
+  loadingPicks = true;
+  const targetCode = code;
+  const epoch = room.n;
+  try {
+    const [left,right] = await Promise.all(['a','b'].map(slot => get(pickRef(targetCode,epoch,slot))));
+    if (code === targetCode && room?.n === epoch && left.exists() && right.exists()) {
+      const pair = [left.val(),right.val()].sort().join('_');
+      pairAnswers = (await get(path('catalog/answers/'+pair))).val() || {};
+      if(code!==targetCode || room?.n!==epoch)return;
+      revealed = teams[left.val()] + ' \u00d7 ' + teams[right.val()];
+    }
+  } catch (error) {
+    if (!forbidden(error) && code === targetCode) say('Tak\u0131mlar y\u00fcklenemedi. Yeniden deneniyor.');
+  } finally { loadingPicks = false; }
+}
+
+async function advance() {
+  if (coordinating || !room || now() < nextAttempt) return;
+  const observed = room;
+  const initial = observed.phase === 'select' && observed.readyA && observed.readyB;
+  const expired = observed.phase === 'play' && now() >= observed.t + 23000;
+  const reset = ['same','empty','result'].includes(observed.phase) && observed.nextA && observed.nextB;
+  if (!initial && !expired && !reset) return;
+  coordinating = true;
+  nextAttempt = now() + 650;
+  const target = roomRef();
+  const attempt = edit => changeRoom(current => current?.n === observed.n && current.phase === observed.phase ? edit(current) : undefined,target);
+  try {
+    if (initial) {
+      await attempt(state => ({...state,phase:'play',t:serverTimestamp()}));
+    } else if (expired) {
+      await attempt(state => ({ ...state,phase:'result',end:serverTimestamp() }));
+    } else {
+      await attempt(state => ({ ...state,n:state.n+1,round:Math.max(state.x,state.y)>=3?1:state.round+(state.phase==='result'?1:0), x:Math.max(state.x,state.y)>=3?0:state.x,y:Math.max(state.x,state.y)>=3?0:state.y,nextA:false,nextB:false,phase:'select',
+        t:0,end:0,winner:'',answer:'',readyA:false,readyB:false }));
+    }
+  } catch (error) {
+    if (!forbidden(error)) say('Ba\u011flant\u0131 kesildi. Yeniden deneniyor.');
+  } finally { coordinating = false; }
+}
+
+function render() {
+  if (!room) return;
+  const ownSeat = seat(room);
+  const phase = room.phase;
+  const elapsed = now() - room.t;
+  const countdown = phase === 'play' && elapsed < 3000;
+  const active = phase === 'play' && elapsed >= 3000 && elapsed < 23000;
+  const finished = Math.max(room.x,room.y) >= 3;
+  byId('myName').textContent = (ownSeat === 'a' ? room.nameA : room.nameB) || 'Sen';
+  byId('otherName').textContent = (ownSeat === 'a' ? room.nameB : room.nameA) || 'Rakip';
+  byId('mine').textContent = ownSeat === 'a' ? room.x : room.y;
+  byId('other').textContent = ownSeat === 'a' ? room.y : room.x;
+  byId('round').textContent = room.round + '. tur';
+  show('pickForm',phase === 'select' && Boolean(room.b) && !room[readyField(room)]);
+  show('guessForm',active && Boolean(revealed) && Boolean(Object.keys(pairAnswers||{}).length));
+  show('count',countdown);
+  show('clock',active);
+  show('clubs',Boolean(revealed) && !countdown);
+  byId('clubs').textContent = revealed || '';
+  if (countdown) byId('count').textContent = Math.min(3,Math.ceil((3000-elapsed)/1000));
+  if (active) byId('clock').textContent = Math.ceil((23000-elapsed)/1000);
+  let message = '';
+  if (!room.b) message = 'Rakip bekleniyor\u2026';
+  else if (phase === 'select') message = room[readyField(room)] ? 'Rakip bekleniyor\u2026' : 'Tak\u0131m\u0131n\u0131 se\u00e7.';
+  else if (phase === 'same') message = '\u0130ki oyuncu da ayn\u0131 tak\u0131m\u0131 se\u00e7ti! Yeni se\u00e7im ba\u015fl\u0131yor.';
+  else if (phase === 'empty') message = 'Bu e\u015fle\u015fme i\u00e7in do\u011frulanm\u0131\u015f cevap bulunamad\u0131. Yeni se\u00e7im ba\u015fl\u0131yor.';
+  else if (phase === 'play' && !countdown && !revealed) message = 'Tak\u0131mlar a\u00e7\u0131l\u0131yor\u2026';
+  else if (phase === 'result' && finished) message = room.winner === ownSeat ? 'Ma\u00e7\u0131 kazand\u0131n!' : 'Ma\u00e7\u0131 rakibin kazand\u0131.';
+  else if (phase === 'result') message = room.winner ? (room.winner === ownSeat ? 'Turu kazand\u0131n!' : 'Turu rakibin kazand\u0131.') : 'S\u00fcre doldu. Puan yok.';
+  if (byId('status').textContent !== message) byId('status').textContent = message;
+  if (!revealed && (active || phase === 'result')) void loadPicks();
+  if(active && revealed && pairAnswers && (!Object.keys(pairAnswers).length || revealed.split(' Ã ')[0]===revealed.split(' Ã ')[1])) void changeRoom(r=>r?.n===room?.n && r.phase==='play'?{...r,phase:revealed.split(' Ã ')[0]===revealed.split(' Ã ')[1]?'same':'empty',end:serverTimestamp()}:undefined).catch(()=>{});
+  const result=['same','empty','result'].includes(phase);
+  const voted=room[ownSeat==='a'?'nextA':'nextB'];
+  show('continue',result&&!finished);show('rematch',result&&finished);
+  for(const id of ['continue','rematch'])byId(id).disabled=!!voted;
+  byId('answers').textContent=phase==='result'&&!room.winner&&pairAnswers?'Katalogdaki ortak futbolcular: '+[...new Set(Object.values(pairAnswers))].sort().join(', '):phase==='result'&&room.answer?'DoÄru cevap: '+(pairAnswers?.[room.answer]||room.answer):'';
+  byId('total').textContent='Toplam maÃ§ skoru: '+(ownSeat==='a'?room.totalA+' â '+room.totalB:room.totalB+' â '+room.totalA);
+
+  void advance();
+}
+
+const common = new Set('silva santos souza sousa costa pereira rodrigues garcia gonzalez lopez martinez fernandez rodriguez yilmaz kaya demir celik yildiz aksoy ozturk arslan akkaya smith jones brown'.split(' '));
+function near(a,b){if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;if(a.length===b.length){const dif=[];for(let i=0;i<a.length;i++)if(a[i]!==b[i])dif.push(i);return dif.length===1||(dif.length===2&&dif[1]===dif[0]+1&&a[dif[0]]===b[dif[1]]&&a[dif[1]]===b[dif[0]]);}if(a.length>b.length)[a,b]=[b,a];let i=0;while(i<a.length&&a[i]===b[i])i++;return a.slice(i)===b.slice(i+1);}
+function matchAnswer(q,answers){if(!q||!answers)return null;const valid=Object.keys(answers).filter(k=>!common.has(k));if(common.has(q))return null;if(valid.includes(q))return q;const hits=valid.filter(k=>k.length>=4&&near(q,k));return new Set(hits.map(k=>answers[k])).size===1?hits[0]:null;}
+for(const id of ['continue','rematch'])byId(id).onclick=()=>changeRoom(r=>r&&['result','same','empty'].includes(r.phase)?{...r,[seat(r)==='a'?'nextA':'nextB']:true}:undefined).catch(e=>say(e.message));
+async function init(){
+ const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getDatabase(app);await auth.authStateReady();
+ byId('logout').onclick=async()=>{leaveRoom();await signOut(auth);location.reload();};
+ byId('login').onclick=async()=>{try{await signInWithEmailAndPassword(auth,byId('email').value,byId('password').value);location.reload();}catch(e){say(e.message);}};
+ byId('register').onclick=async()=>{try{const name=byId('newName').value.trim();if(!/^[a-zA-Z0-9_]{2,24}$/.test(name))throw Error('KullanÄ±cÄ± adÄ± 2â24 harf, rakam veya alt Ã§izgi olmalÄ±.');if(!auth.currentUser||auth.currentUser.isAnonymous)await createUserWithEmailAndPassword(auth,byId('email').value,byId('password').value);const u=auth.currentUser.uid;const key=name.toLowerCase();const claim=await runTransaction(path('names/'+key),v=>v===null||v===u?u:undefined);if(!claim.committed)throw Error('KullanÄ±cÄ± adÄ± alÄ±nmÄ±Å. BaÅka ad seÃ§.');await set(path('profiles/'+u),name);location.reload();}catch(e){say(e.message);}};
+ if(!auth.currentUser||auth.currentUser.isAnonymous){say('GiriÅ yap veya hesap oluÅtur.');return;}
+ uid=auth.currentUser.uid;accountName=(await get(path('profiles/'+uid))).val();if(!accountName){say('HesabÄ±n iÃ§in kullanÄ±cÄ± adÄ± seÃ§ ve Hesap oluÅtur dÃ¼Ämesine bas.');return;}
+ show('account',false);show('lobby',true);
+  onValue(ref(db,'.info/serverTimeOffset'),snapshot => { offset = snapshot.val() || 0; });
+  const items = await Promise.all(['teams','leagues','teamLeagues'].map(key => get(path('catalog/'+key))));
+  [teams,leagues,teamLeagues] = items.map(item => item.val());
+  if (!teams || !leagues || !teamLeagues) throw Error('G\u00fcncel tak\u0131m katalo\u011fu Firebase\u2019e y\u00fcklenmemi\u015f.');
+  byId('nickname').value = accountName;byId('nickname').readOnly=true;
+  const leagueSelect = byId('league');
+  leagueSelect.add(new Option('Lig se\u00e7',''));
+  for (const [id,name] of Object.entries(leagues)) leagueSelect.add(new Option(name,id));
+  const teamSelect = byId('team');
+  function showLeagueTeams() {
+    teamSelect.replaceChildren(new Option('Tak\u0131m se\u00e7',''));
+    const selectedLeague = leagueSelect.value;
+    teamSelect.disabled = !selectedLeague;
+    const options = Object.entries(teams).filter(([id]) => teamLeagues[id] === selectedLeague);
+    options.sort((a,b) => a[1].localeCompare(b[1],'tr'));
+    for (const [id,name] of options) teamSelect.add(new Option(name,id));
+  }
+  leagueSelect.onchange = showLeagueTeams;
+  showLeagueTeams();
+  say('');
+  byId('create').disabled = byId('joinButton').disabled = false;
+  const saved = sessionStorage.getItem('f321v3-room');
+  if (saved && /^[A-Z0-9]{6}$/.test(saved)) listen(saved);
+  setInterval(render,150);
+}
+init().catch(error => say('Ba\u011flant\u0131 kurulamad\u0131: ' + error.message));
+</script>
+</body>
+</html>
