@@ -27,7 +27,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 #clubs{font-size:clamp(1.16rem,5vw,1.75rem);font-weight:800;margin:0}
 #notice{min-height:1.5em;color:#f9db8f;margin-bottom:0}
 :focus-visible{outline:2px solid #e4fa9e;outline-offset:3px}
-</style>
+#chatLog{max-height:180px;overflow:auto;overflow-wrap:anywhere;text-align:left;background:#101a14;padding:10px;border-radius:10px} option:disabled{color:#888} </style>
 </head>
 <body>
 <main>
@@ -60,7 +60,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
     <button id="send">G&#246;nder</button>
   </form>
   <p id="settings"></p><p id="attempts"></p><p id="total"></p><p id="answers"></p><button id="continue" hidden>Devam et</button><button id="rematch" hidden>Tekrar oyna</button><p><button id="leave" class="subtle">Lobiye d&#246;n</button></p>
-</section>
+<p><button id="resetTeams" class="subtle">Takımları sıfırlama teklifi gönder</button></p><p id="resetStatus"></p><button id="rejectReset" hidden>Reddet</button><section id="chatPanel"><h2>Oda sohbeti</h2><div id="chatLog" role="log"></div><form id="chatForm"><input id="chatText" maxlength="200" placeholder="Mesaj yaz" required><button>Gonder</button></form></section></section>
 <p id="notice" role="status">Ba&#287;lan&#305;yor&#8230;</p>
 </main>
 <script type="module">
@@ -95,6 +95,23 @@ const savedRoomKey = () => 'f321v3-room-'+uid;
 function savedRoom(){return localStorage.getItem(savedRoomKey()) || sessionStorage.getItem('f321v3-room');}
 function refreshResume(){show('resume',!!(bot || savedRoom()));}
 byId('resume').onclick=()=>{if(bot){show('copy',false);byId('roomCode').textContent='BOT';show('lobby',false);show('game',true);renderBot();}else if(savedRoom())listen(savedRoom());};
+const used = r => r?.usedTeams || {};
+let chatSignature='', teamSignature='';
+function extras(r,isBot=false){
+ const slot=isBot?'a':seat(r), offer=r.resetOffer||'';
+ const eligible=r.phase==='select' && (isBot || (r.b&&!r.readyA&&!r.readyB));
+ show('resetTeams',!!eligible); show('rejectReset',!!eligible&&!isBot&&!!offer&&offer!==slot);
+ byId('resetTeams').disabled=offer===slot;
+ byId('resetTeams').textContent=isBot?'Takımları sıfırla':offer&&offer!==slot?'Sıfırlama teklifini kabul et':'Takımları sıfırlama teklifi gönder';
+ byId('resetStatus').textContent=offer===slot?'Rakibin onayı bekleniyor.':offer?'Rakibin takımları sıfırlamak istiyor.':'';
+ show('chatPanel',!isBot); byId('chatText').disabled=!r.b;
+ const signature=JSON.stringify([code,r.chat||{}]);
+ if(signature!==chatSignature){chatSignature=signature;const log=byId('chatLog');log.replaceChildren();for(const m of Object.values(r.chat||{})){const line=document.createElement('div');line.textContent=(m.slot==='a'?r.nameA:r.nameB)+': '+m.text;log.append(line);}log.scrollTop=log.scrollHeight;}
+ for(const opt of byId('team').options){opt.disabled=!!used(r)[opt.value];if(opt.disabled&&opt.selected)byId('team').value='';}
+}
+byId('resetTeams').onclick=()=>{if(bot){bot.usedTeams={};renderBot();return;}changeRoom(r=>{if(!r||r.phase!=='select'||!r.b||r.readyA||r.readyB)return;const slot=seat(r);if(r.resetOffer===slot)return;return r.resetOffer?{...r,usedTeams:{},resetOffer:''}:{...r,resetOffer:slot};}).catch(e=>say(e.message));};
+byId('rejectReset').onclick=()=>changeRoom(r=>r?.resetOffer&&r.resetOffer!==seat(r)?{...r,resetOffer:''}:undefined).catch(e=>say(e.message));
+byId('chatForm').onsubmit=async e=>{e.preventDefault();const input=byId('chatText'),msg=input.value.trim();if(!room?.b||!msg||msg.length>200)return;const key=Date.now()+'_'+crypto.randomUUID();try{await changeRoom(r=>{if(!r?.b||![r.a,r.b].includes(uid))return;const chat={...r.chat,[key]:{slot:seat(r),text:msg}};const keys=Object.keys(chat).sort();while(keys.length>50)delete chat[keys.shift()];return {...r,chat};});input.value='';}catch(e){say(e.message);}};
 let phaseKey = '';
 let revealed = null;
 let loadingPicks = false;
@@ -223,7 +240,7 @@ byId('pickForm').onsubmit = async event => {
   if (bot) { botPick(); return; }
   if (!room || room.phase !== 'select' || !room.b || room[readyField(room)]) return;
   const selected = byId('team').value;
-  if (!Object.hasOwn(teams,selected)) return;
+  if (!Object.hasOwn(teams,selected) || used(room)[selected]) return;
   const targetCode = code;
   const epoch = room.n;
   const slot = seat(room);
@@ -236,7 +253,7 @@ byId('pickForm').onsubmit = async event => {
       try { await set(choice,selected); }
       catch (error) { if (!forbidden(error) || !(await get(choice)).exists()) throw error; }
     }
-    await changeRoom(state => state?.n === epoch && state.phase === 'select' && !state[field] ? { ...state,[field]:true } : undefined,target);
+    await changeRoom(state => state?.n === epoch && state.phase === 'select' && !state[field] ? { ...state,[field]:true,resetOffer:'' } : undefined,target);
   } catch (error) { if (code === targetCode && room?.n === epoch) say('Tak\u0131m kaydedilemedi. Tekrar dene.'); }
   finally { byId('ready').disabled = false; }
 };
@@ -305,7 +322,9 @@ async function advance() {
     } else if (expired) {
       await attempt(state => ({ ...state,phase:'result',end:serverTimestamp() }));
     } else {
-      await attempt(state => ({ ...state,n:state.n+1,round:Math.max(state.x,state.y)>=3?1:state.round+(state.phase==='result'?1:0), x:Math.max(state.x,state.y)>=3?0:state.x,y:Math.max(state.x,state.y)>=3?0:state.y,nextA:false,nextB:false,phase:'select',
+      const picks=await Promise.all(['a','b'].map(slot=>get(pickRef(code,observed.n,slot))));
+      const consumed={...used(observed)};for(const p of picks)if(p.exists())consumed[p.val()]=true;
+      await attempt(state => ({ ...state,usedTeams:Math.max(state.x,state.y)>=3?{}:consumed,resetOffer:'',n:state.n+1,round:Math.max(state.x,state.y)>=3?1:state.round+(state.phase==='result'?1:0), x:Math.max(state.x,state.y)>=3?0:state.x,y:Math.max(state.x,state.y)>=3?0:state.y,nextA:false,nextB:false,phase:'select',
         triesA:0,triesB:0,t:0,end:0,winner:'',answer:'',readyA:false,readyB:false }));
     }
   } catch (error) {
@@ -316,6 +335,7 @@ async function advance() {
 function render() {
   if (bot) { renderBot(); return; }
   if (!room) return;
+  extras(room);
   const ownSeat = seat(room);
   showSettings(room,ownSeat);
   const phase = room.phase;
@@ -378,10 +398,11 @@ byId('botStart').onclick=async()=>{
 function botPick(){
   if(!bot || bot.phase!=='select')return;
   const selected=byId('team').value;
-  if(!Object.hasOwn(teams,selected))return;
-  const candidates=Object.keys(teams).filter(id=>id!==selected && Object.keys(botCatalog[[id,selected].sort().join('_')]||{}).length);
+  if(!Object.hasOwn(teams,selected)||used(bot)[selected])return;
+  const candidates=Object.keys(teams).filter(id=>id!==selected && !used(bot)[id] && Object.keys(botCatalog[[id,selected].sort().join('_')]||{}).length);
   if(!candidates.length){say('Bu takim icin ortak futbolcu bulunamadi. Baska takim sec.');return;}
   const rival=randomItem(candidates);
+  bot.usedTeams={...used(bot),[selected]:true,[rival]:true};
   bot.answers=botCatalog[[rival,selected].sort().join('_')];
   bot.clubs=teams[selected]+' \u00d7 '+teams[rival];
   const [chance,min,max]=({easy:[.55,10,19],normal:[.8,5,15],hard:[.97,2,8]})[bot.level];
@@ -408,11 +429,11 @@ function botGuess(){
 }
 function botNext(){
   if(!bot||bot.phase!=='result')return;
-  if(Math.max(bot.x,bot.y)>=3){bot.x=bot.y=0;bot.round=1;}else bot.round++;
+  if(Math.max(bot.x,bot.y)>=3){bot.x=bot.y=0;bot.round=1;bot.usedTeams={};}else bot.round++;
   bot.phase='select';bot.answers=null;bot.clubs='';bot.winner='';bot.answer=null;byId('team').value='';say('');renderBot();
 }
 function renderBot(){
-  if(!bot)return;botTick();
+  if(!bot)return;botTick();extras(bot,true);
   const b=bot, elapsed=Date.now()-b.t, countdown=b.phase==='play'&&elapsed<3000, active=b.phase==='play'&&!countdown, result=b.phase==='result', finished=Math.max(b.x,b.y)>=3;
   byId('myName').textContent=accountName;byId('otherName').textContent='Bot';byId('mine').textContent=b.x;byId('other').textContent=b.y;byId('round').textContent=b.round+'. tur';
   show('pickForm',b.phase==='select');showSettings(b,'a');show('guessForm',active&&left(b,'a')>0);show('count',countdown);show('clock',active);show('clubs',!!b.clubs&&!countdown);byId('clubs').textContent=b.clubs||'';
@@ -443,7 +464,7 @@ async function init(){
     teamSelect.disabled = !selectedLeague;
     const options = Object.entries(teams).filter(([id]) => teamLeagues[id] === selectedLeague);
     options.sort((a,b) => a[1].localeCompare(b[1],'tr'));
-    for (const [id,name] of options) teamSelect.add(new Option(name,id));
+    for (const [id,name] of options) {const option=new Option(name,id);option.disabled=!!used(bot||room)[id];teamSelect.add(option);}
   }
   leagueSelect.onchange = showLeagueTeams;
   showLeagueTeams();
