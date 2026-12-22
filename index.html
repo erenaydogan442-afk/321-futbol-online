@@ -35,7 +35,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 <section id="lobby">
   <button id="create" disabled>Oda kur</button>
   <form id="join">
-    <label>Oda kodu <input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" required placeholder="Ãrn. ABC123"></label>
+    <label>Oda kodu <input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" required placeholder="&#214;rn. ABC123"></label>
     <button id="joinButton" class="subtle" disabled>Odaya gir</button>
   </form>
 </section>
@@ -50,16 +50,16 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
     <p id="clubs" hidden></p>
   </div>
   <form id="pickForm" hidden>
-    <label>TakÄ±mÄ±n <select id="team" required><option value="">TakÄ±m seÃ§</option></select></label>
-    <button id="ready">HazÄ±r</button>
+    <label>Tak&#305;m&#305;n <select id="team" required><option value="">Tak&#305;m se&#231;</option></select></label>
+    <button id="ready">Haz&#305;r</button>
   </form>
   <form id="guessForm" hidden>
     <label>Ortak futbolcu <input id="guess" maxlength="80" autocomplete="off" required></label>
-    <button id="send">GÃ¶nder</button>
+    <button id="send">G&#246;nder</button>
   </form>
-  <p><button id="leave" class="subtle">Lobiye dÃ¶n</button></p>
+  <p><button id="leave" class="subtle">Lobiye d&#246;n</button></p>
 </section>
-<p id="notice" role="status">BaÄlanÄ±yorâ¦</p>
+<p id="notice" role="status">Ba&#287;lan&#305;yor&#8230;</p>
 </main>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
@@ -80,7 +80,7 @@ const firebaseConfig = {
 const byId = id => document.getElementById(id);
 const show = (id, visible) => { byId(id).hidden = !visible; };
 const say = message => { byId('notice').textContent = message; };
-const normalize = value => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replaceAll('Ä±','i').replace(/[^a-z0-9]/g,'');
+const normalize = value => value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu,'').replaceAll('\u0131','i').replace(/[^a-z0-9]/g,'');
 const startState = uid => ({ a:uid,b:'',x:0,y:0,n:1,round:1,phase:'select',t:0,end:0,winner:'',answer:'',readyA:false,readyB:false });
 
 let db, uid, teams, code, room, stopRoom;
@@ -114,7 +114,7 @@ function listen(roomCode) {
     const next = snapshot.val();
     if (!next || (next.a !== uid && next.b !== uid)) {
       leaveRoom();
-      say('Odaya ulaÅÄ±lamadÄ±.');
+      say('Odaya ula\u015f\u0131lamad\u0131.');
       return;
     }
     const key = next.n + ':' + next.phase;
@@ -130,7 +130,7 @@ function listen(roomCode) {
     }
     room = next;
     render();
-  }, () => { leaveRoom(); say('Odaya eriÅilemedi.'); });
+  }, () => { leaveRoom(); say('Odaya eri\u015filemedi.'); });
 }
 
 function leaveRoom() {
@@ -152,7 +152,7 @@ async function enter(operation) {
   byId('create').disabled = byId('joinButton').disabled = true;
   say('');
   try { await operation(); }
-  catch (error) { say(forbidden(error) ? 'Oda dolu veya eriÅim kapalÄ±.' : 'Oda aÃ§Ä±lamadÄ±: ' + error.message); }
+  catch (error) { say(forbidden(error) ? 'Oda dolu veya eri\u015fim kapal\u0131.' : 'Oda a\u00e7\u0131lamad\u0131: ' + error.message); }
   finally {
     entering = false;
     byId('create').disabled = byId('joinButton').disabled = false;
@@ -172,7 +172,7 @@ byId('create').onclick = () => enter(async () => {
       return;
     } catch (error) { if (!forbidden(error)) throw error; }
   }
-  say('Oda oluÅturulamadÄ±. Firebase kurallarÄ±nÄ± kontrol et.');
+  say('Oda olu\u015fturulamad\u0131. Firebase kurallar\u0131n\u0131 kontrol et.');
 });
 
 byId('join').onsubmit = event => {
@@ -182,7 +182,7 @@ byId('join').onsubmit = event => {
     if (!/^[A-Z0-9]{6}$/.test(candidate)) { say('6 karakterli oda kodunu gir.'); return; }
     const target = path('rooms/' + candidate);
     const current = (await get(target)).val();
-    if (!current) { say('Oda bulunamadÄ±.'); return; }
+    if (!current) { say('Oda bulunamad\u0131.'); return; }
     if (current.a === uid || current.b === uid) { listen(candidate); return; }
     if (current.b) { say('Oda dolu.'); return; }
     await set(target,{ ...current,b:uid });
@@ -192,7 +192,7 @@ byId('join').onsubmit = event => {
 
 byId('leave').onclick = leaveRoom;
 byId('copy').onclick = async () => {
-  try { await navigator.clipboard.writeText(code); say('Oda kodu kopyalandÄ±.'); }
+  try { await navigator.clipboard.writeText(code); say('Oda kodu kopyaland\u0131.'); }
   catch { say('Oda kodu ' + code); }
 };
 
@@ -214,7 +214,7 @@ byId('pickForm').onsubmit = async event => {
       catch (error) { if (!forbidden(error) || !(await get(choice)).exists()) throw error; }
     }
     await changeRoom(state => state?.n === epoch && state.phase === 'select' && !state[field] ? { ...state,[field]:true } : undefined,target);
-  } catch (error) { if (code === targetCode && room?.n === epoch) say('TakÄ±m kaydedilemedi. Tekrar dene.'); }
+  } catch (error) { if (code === targetCode && room?.n === epoch) say('Tak\u0131m kaydedilemedi. Tekrar dene.'); }
   finally { byId('ready').disabled = false; }
 };
 
@@ -223,7 +223,7 @@ byId('guessForm').onsubmit = async event => {
   if (!room || room.phase !== 'play' || !revealed || now() >= room.t + 23000 || byId('send').disabled) return;
   const input = byId('guess');
   const answer = normalize(input.value);
-  if (!answer || answer.length > 80) { say('Bir futbolcu adÄ± yaz.'); return; }
+  if (!answer || answer.length > 80) { say('Bir futbolcu ad\u0131 yaz.'); return; }
   const epoch = room.n;
   const targetCode = code;
   const slot = seat(room);
@@ -236,7 +236,7 @@ byId('guessForm').onsubmit = async event => {
     } : undefined);
   } catch (error) {
     if (code === targetCode && room?.n === epoch && room.phase === 'play' && now() < room.t + 23000) {
-      say(forbidden(error) ? 'Cevap kabul edilmedi. Tekrar dene!' : 'Cevap gÃ¶nderilemedi. Tekrar dene.');
+      say(forbidden(error) ? 'Cevap kabul edilmedi. Tekrar dene!' : 'Cevap g\u00f6nderilemedi. Tekrar dene.');
       input.select();
     }
   } finally { byId('send').disabled = false; }
@@ -251,10 +251,10 @@ async function loadPicks() {
   try {
     const [left,right] = await Promise.all(['a','b'].map(slot => get(pickRef(targetCode,epoch,slot))));
     if (code === targetCode && room?.n === epoch && left.exists() && right.exists()) {
-      revealed = teams[left.val()] + ' Ã ' + teams[right.val()];
+      revealed = teams[left.val()] + ' \u00d7 ' + teams[right.val()];
     }
   } catch (error) {
-    if (!forbidden(error) && code === targetCode) say('TakÄ±mlar yÃ¼klenemedi. Yeniden deneniyor.');
+    if (!forbidden(error) && code === targetCode) say('Tak\u0131mlar y\u00fcklenemedi. Yeniden deneniyor.');
   } finally { loadingPicks = false; }
 }
 
@@ -283,7 +283,7 @@ async function advance() {
         t:0,end:0,winner:'',answer:'',readyA:false,readyB:false }));
     }
   } catch (error) {
-    if (!forbidden(error)) say('BaÄlantÄ± kesildi. Yeniden deneniyor.');
+    if (!forbidden(error)) say('Ba\u011flant\u0131 kesildi. Yeniden deneniyor.');
   } finally { coordinating = false; }
 }
 
@@ -307,19 +307,19 @@ function render() {
   if (countdown) byId('count').textContent = Math.min(3,Math.ceil((3000-elapsed)/1000));
   if (active) byId('clock').textContent = Math.ceil((23000-elapsed)/1000);
   let message = '';
-  if (!room.b) message = 'Rakip bekleniyorâ¦';
-  else if (phase === 'select') message = room[readyField(room)] ? 'Rakip bekleniyorâ¦' : 'TakÄ±mÄ±nÄ± seÃ§.';
-  else if (phase === 'same') message = 'Ä°ki oyuncu da aynÄ± takÄ±mÄ± seÃ§ti! Yeni seÃ§im baÅlÄ±yor.';
-  else if (phase === 'play' && !countdown && !revealed) message = 'TakÄ±mlar aÃ§Ä±lÄ±yorâ¦';
-  else if (phase === 'result' && finished) message = room.winner === ownSeat ? 'MaÃ§Ä± kazandÄ±n!' : 'MaÃ§Ä± rakibin kazandÄ±.';
-  else if (phase === 'result') message = room.winner ? (room.winner === ownSeat ? 'Turu kazandÄ±n!' : 'Turu rakibin kazandÄ±.') : 'SÃ¼re doldu. Puan yok.';
+  if (!room.b) message = 'Rakip bekleniyor\u2026';
+  else if (phase === 'select') message = room[readyField(room)] ? 'Rakip bekleniyor\u2026' : 'Tak\u0131m\u0131n\u0131 se\u00e7.';
+  else if (phase === 'same') message = '\u0130ki oyuncu da ayn\u0131 tak\u0131m\u0131 se\u00e7ti! Yeni se\u00e7im ba\u015fl\u0131yor.';
+  else if (phase === 'play' && !countdown && !revealed) message = 'Tak\u0131mlar a\u00e7\u0131l\u0131yor\u2026';
+  else if (phase === 'result' && finished) message = room.winner === ownSeat ? 'Ma\u00e7\u0131 kazand\u0131n!' : 'Ma\u00e7\u0131 rakibin kazand\u0131.';
+  else if (phase === 'result') message = room.winner ? (room.winner === ownSeat ? 'Turu kazand\u0131n!' : 'Turu rakibin kazand\u0131.') : 'S\u00fcre doldu. Puan yok.';
   if (byId('status').textContent !== message) byId('status').textContent = message;
   if (!revealed && (active || phase === 'result')) void loadPicks();
   void advance();
 }
 
 async function init() {
-  if (firebaseConfig.apiKey.startsWith('BURAYA')) { say('Kurulum gerekiyor: Firebase web yapÄ±landÄ±rmasÄ±nÄ± ekle.'); return; }
+  if (firebaseConfig.apiKey.startsWith('BURAYA')) { say('Kurulum gerekiyor: Firebase web yap\u0131land\u0131rmas\u0131n\u0131 ekle.'); return; }
   const app = initializeApp(firebaseConfig);
   const auth = getAuth(app);
   await auth.authStateReady();
@@ -327,7 +327,7 @@ async function init() {
   db = getDatabase(app);
   onValue(ref(db,'.info/serverTimeOffset'),snapshot => { offset = snapshot.val() || 0; });
   teams = (await get(path('catalog/teams'))).val();
-  if (!teams) throw Error('TakÄ±m verisi Firebaseâe yÃ¼klenmemiÅ.');
+  if (!teams) throw Error('Tak\u0131m verisi Firebase\u2019e y\u00fcklenmemi\u015f.');
   const teamSelect = byId('team');
   for (const [id,name] of Object.entries(teams).sort((a,b) => a[1].localeCompare(b[1],'tr'))) {
     teamSelect.add(new Option(name,id));
@@ -338,7 +338,7 @@ async function init() {
   if (saved && /^[A-Z0-9]{6}$/.test(saved)) listen(saved);
   setInterval(render,150);
 }
-init().catch(error => say('BaÄlantÄ± kurulamadÄ±: ' + error.message));
+init().catch(error => say('Ba\u011flant\u0131 kurulamad\u0131: ' + error.message));
 </script>
 </body>
 </html>
