@@ -27,15 +27,15 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 #clubs{font-size:clamp(1.16rem,5vw,1.75rem);font-weight:800;margin:0}
 #notice{min-height:1.5em;color:#f9db8f;margin-bottom:0}
 :focus-visible{outline:2px solid #e4fa9e;outline-offset:3px}
-#chatLog{max-height:180px;overflow:auto;overflow-wrap:anywhere;text-align:left;background:#101a14;padding:10px;border-radius:10px} option:disabled{color:#888} </style>
+#chatLog{max-height:180px;overflow:auto;overflow-wrap:anywhere;text-align:left;background:#101a14;padding:10px;border-radius:10px} option:disabled{color:#888} #warning{background:#b91c1c;color:white;padding:12px;text-align:center;font-weight:bold;border-radius:8px}.urgent .board{animation:shake .35s infinite}@keyframes shake{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}@media(prefers-reduced-motion:reduce){.urgent .board{animation:none}}#roomList button{display:block;width:100%;margin:8px 0;text-align:left}#join,#copy{display:none!important}</style>
 </head>
 <body>
 <main>
-<h1>3-2-1 Futbol</h1>
+<h1>3-2-1 Futbol</h1><nav><label>Language <select id="language"><option value="tr">Türkçe</option><option value="en">English</option><option value="fr">Français</option><option value="it">Italiano</option><option value="de">Deutsch</option></select></label></nav>
 <section id="lobby" hidden>
   <label>Kullan&#305;c&#305; ad&#305;n <input id="nickname" maxlength="24" autocomplete="nickname" required></label>
   <p><button id="resume" hidden>Oyuna d&#246;n</button></p><label>Tur s&#252;resi<select id="duration"><option value="10">10 saniye</option><option value="15">15 saniye</option><option value="20" selected>20 saniye</option><option value="30">30 saniye</option><option value="45">45 saniye</option><option value="60">60 saniye</option></select></label><label>Ki&#351;i ba&#351;&#305; deneme hakk&#305;<select id="limit"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="10">10</option><option value="0" selected>S&#305;n&#305;rs&#305;z</option></select></label><p><button id="create" disabled>Oda kur</button></p>
-  <p><label>Bot zorlu&#287;u<select id="botLevel"><option value="easy">Kolay</option><option value="normal" selected>Orta</option><option value="hard">Zor</option></select></label><button id="botStart" disabled>Botla oyna</button></p><form id="join">
+  <p><label>Bot zorlu&#287;u<select id="botLevel"><option value="easy">Kolay</option><option value="normal" selected>Orta</option><option value="hard">Zor</option></select></label><button id="botStart" disabled>Botla oyna</button></p><h2 id="roomsTitle">Aktif odalar</h2><div id="roomList"></div><form id="join" hidden>
     <label>Oda kodu <input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" required placeholder="&#214;rn. ABC123"></label>
     <button id="joinButton" class="subtle" disabled>Odaya gir</button>
   </form>
@@ -43,7 +43,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 <section id="game" hidden>
   <div class="row"><h2>Oda <span id="roomCode"></span></h2><button class="subtle" id="copy">Kodu kopyala</button></div>
   <div class="score"><div><span id="myName">Sen</span><strong id="mine">0</strong></div><div><span id="otherName">Rakip</span><strong id="other">0</strong></div></div>
-  <div class="board">
+  <div id="warning" hidden role="alert">ZAMAN AZALIYOR !!!</div><div class="board">
     <h2 id="round"></h2>
     <div id="status" aria-live="polite"></div>
     <div class="clock" id="count" hidden></div>
@@ -66,7 +66,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import { getAuth, signInAnonymously } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import { getDatabase, ref, get, set, onValue, runTransaction, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
+import { getDatabase, ref, get, set, onValue, runTransaction, serverTimestamp, query, orderByChild, equalTo } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
 
 const firebaseConfig = {
   "apiKey": "AIzaSyAD3g2DqIoajdXF7q4jq1IUxwYMmVofC4s",
@@ -249,7 +249,7 @@ byId('join').onsubmit = event => {
     if (!current) { say('Oda bulunamad\u0131.'); return; }
     if (current.a === uid || current.b === uid) { listen(candidate); return; }
     if (current.b) { say('Oda dolu.'); return; }
-    const joined = await changeRoom(r => { const state = r ?? current; return state && !state.b ? {...state,b:uid,nameB:name} : undefined; },target);
+    const joined = await changeRoom(r => { const state = r ?? current; return state && !state.b && !expiredRoom(state) ? {...state,b:uid,nameB:name} : undefined; },target);
     if(!joined.committed) { const latest = joined.snapshot.val(); if(latest?.b === uid || latest?.a === uid) { listen(candidate); return; } throw Error(latest?.b ? 'Oda dolu' : 'Kat\u0131lma i\u015flemi tamamlanamad\u0131. Tekrar dene.'); }
     listen(candidate);
   });
@@ -502,10 +502,22 @@ async function init(){
   byId('create').disabled = byId('joinButton').disabled = false;
   byId('botStart').disabled=false;
   refreshResume();
-  setInterval(render,150);
+  onValue(query(path("rooms"),orderByChild("b"),equalTo("")),snap=>{openRooms=snap.val()||{};drawRooms();},()=>{byId("roomList").textContent=tr("Oda listesi açılamadı");});
+  setInterval(()=>{render();localize();},150);
+  setInterval(drawRooms,3000);
   setInterval(()=>{if(!byId('lobby').hidden)void refreshResume();},3000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();if(!byId('lobby').hidden)void refreshResume();}});
 }
+
+let openRooms={},lang=localStorage.getItem('f321-language')||'tr';
+const translations=[["Aktif odalar", "Active rooms", "Salons actifs", "Stanze attive", "Aktive Räume"], ["Oda kur", "Create room", "Créer un salon", "Crea stanza", "Raum erstellen"], ["Botla oyna", "Play bot", "Jouer contre le bot", "Gioca contro il bot", "Gegen Bot spielen"], ["Oyuna dön", "Resume game", "Reprendre", "Riprendi", "Spiel fortsetzen"], ["Kullanıcı adın", "Username", "Pseudo", "Nome utente", "Benutzername"], ["Tur süresi", "Round duration", "Durée du tour", "Durata turno", "Rundendauer"], ["Kişi başı deneme hakkı", "Attempts per player", "Essais par joueur", "Tentativi per giocatore", "Versuche pro Spieler"], ["Bot zorluğu", "Bot difficulty", "Difficulté du bot", "Difficoltà bot", "Bot-Schwierigkeit"], ["Kolay", "Easy", "Facile", "Facile", "Einfach"], ["Orta", "Normal", "Normal", "Normale", "Normal"], ["Zor", "Hard", "Difficile", "Difficile", "Schwer"], ["Sınırsız", "Unlimited", "Illimité", "Illimitato", "Unbegrenzt"], ["Lig", "League", "Ligue", "Campionato", "Liga"], ["Lig seç", "Choose league", "Choisir une ligue", "Scegli campionato", "Liga wählen"], ["Takımın", "Your team", "Ton équipe", "La tua squadra", "Dein Team"], ["Takım seç", "Choose team", "Choisir une équipe", "Scegli squadra", "Team wählen"], ["Hazır", "Ready", "Prêt", "Pronto", "Bereit"], ["Ortak futbolcu", "Common player", "Joueur commun", "Giocatore comune", "Gemeinsamer Spieler"], ["Gönder", "Send", "Envoyer", "Invia", "Senden"], ["Gonder", "Send", "Envoyer", "Invia", "Senden"], ["Devam et", "Continue", "Continuer", "Continua", "Weiter"], ["Tekrar oyna", "Rematch", "Rejouer", "Rigioca", "Revanche"], ["Lobiye dön", "Back to lobby", "Retour au salon", "Torna alla lobby", "Zur Lobby"], ["Takımları sıfırlama teklifi gönder", "Request team reset", "Proposer une réinitialisation", "Proponi azzeramento squadre", "Team-Reset anfragen"], ["Takımları sıfırla", "Reset teams", "Réinitialiser les équipes", "Azzera squadre", "Teams zurücksetzen"], ["Sıfırlama teklifini kabul et", "Accept reset", "Accepter", "Accetta", "Reset akzeptieren"], ["Reddet", "Reject", "Refuser", "Rifiuta", "Ablehnen"], ["Oda sohbeti", "Room chat", "Discussion", "Chat stanza", "Raumchat"], ["Mesaj yaz", "Write message", "Écrire un message", "Scrivi messaggio", "Nachricht schreiben"], ["ZAMAN AZALIYOR !!!", "TIME IS RUNNING OUT !!!", "LE TEMPS PRESSE !!!", "TEMPO IN ESAURIMENTO !!!", "DIE ZEIT LÄUFT AB !!!"], ["Açık oda yok", "No open rooms", "Aucun salon ouvert", "Nessuna stanza aperta", "Keine offenen Räume"], ["Oda listesi açılamadı", "Room list unavailable", "Liste indisponible", "Lista non disponibile", "Raumliste nicht verfügbar"], ["Katıl", "Join", "Rejoindre", "Entra", "Beitreten"], ["Rakip bekleniyor…", "Waiting for opponent…", "En attente d’un adversaire…", "In attesa di un avversario…", "Warte auf Gegner…"], ["Takımını seç.", "Choose your team.", "Choisis ton équipe.", "Scegli la squadra.", "Wähle dein Team."], ["Turu kazandın!", "You won the round!", "Tour gagné !", "Turno vinto!", "Runde gewonnen!"], ["Maçı kazandın!", "You won!", "Victoire !", "Hai vinto!", "Gewonnen!"], ["Tur bitti. Puan yok.", "Round over. No point.", "Tour terminé. Aucun point.", "Turno finito. Nessun punto.", "Runde vorbei. Kein Punkt."], ["Kullanıldı", "Used", "Utilisé", "Usata", "Benutzt"], ["Oda", "Room", "Salon", "Stanza", "Raum"]];
+const langs=['tr','en','fr','it','de'];
+function tr(t){const row=translations.find(r=>r[0]===t);return row?row[langs.indexOf(lang)]||t:t;}
+function drawRooms(){const list=byId('roomList');list.replaceChildren();for(const [id,r] of Object.entries(openRooms)){if(!r||r.b||r.a===uid||expiredRoom(r))continue;const b=document.createElement('button');b.textContent=r.nameA+' · '+tr('Katıl');b.onclick=()=>{byId('code').value=id;byId('join').dispatchEvent(new Event('submit',{cancelable:true}));};list.append(b);}if(!list.children.length)list.textContent=tr('Açık oda yok');}
+const originals=new WeakMap();
+function localize(){document.documentElement.lang=lang;for(const el of document.querySelectorAll('button,label,option,h2,#warning,#status,#resetStatus')){if(el.closest('#roomList')||el.id==='round'||el.id==='roomCode'||el.closest('#chatLog'))continue;for(const n of el.childNodes){if(n.nodeType!==3)continue;const old=originals.get(n);const v=n.nodeValue.trim();if(!v)continue;const source=old&&v===old.out?old.source:v;let out=tr(source);if(source.endsWith(' (Kullanıldı)'))out=source.replace('Kullanıldı',tr('Kullanıldı'));if(/^\d+ saniye$/.test(source)&&lang!=='tr')out=source.replace('saniye','s');originals.set(n,{source,out});if(v!==out)n.nodeValue=n.nodeValue.replace(v,out);}}byId('chatText').placeholder=tr('Mesaj yaz');const urgent=!byId('game').hidden&&!byId('clock').hidden&&Number(byId('clock').textContent)<=5&&Number(byId('clock').textContent)>0;show('warning',urgent);byId('game').classList.toggle('urgent',urgent);}
+byId('language').value=lang;byId('language').onchange=()=>{lang=byId('language').value;localStorage.setItem('f321-language',lang);localize();drawRooms();};localize();
+
 init().catch(error => say('Ba\u011flant\u0131 kurulamad\u0131: ' + error.message));
 </script>
 </body>
