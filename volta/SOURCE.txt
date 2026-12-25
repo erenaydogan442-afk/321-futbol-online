@@ -1,0 +1,2 @@
+Open Clutch XI v0.1.1 — EPL-2.0. Source: https://github.com/chrisguindon/open-clutch-xi/releases/tag/v0.1.1
+Local changes: index.html return link; site-config.json advertising panel. Original engine unchanged. See LICENSE and NOTICE.md.
