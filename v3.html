@@ -37,7 +37,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 <section id="home"><h2>Oyun modu seç</h2><button id="commonMode" class="mode">Ortak futbolcu</button><button id="valueMode" class="mode subtle">Piyasa değeri</button><button id="playHome">Oyna</button><details><summary>Oyun hakkında</summary><div id="aboutDetails" style="line-height:1.6"></div></details></section>
 <section id="lobby" hidden><button id="backHome" class="subtle">Ana menü</button>
   <label>Kullan&#305;c&#305; ad&#305;n <input id="nickname" maxlength="24" autocomplete="nickname" required></label>
-  <p><button id="resume" hidden>Oyuna d&#246;n</button></p><label>Tur s&#252;resi<select id="duration"><option value="10">10 saniye</option><option value="15">15 saniye</option><option value="20" selected>20 saniye</option><option value="30">30 saniye</option><option value="45">45 saniye</option><option value="60">60 saniye</option></select></label><label>Ki&#351;i ba&#351;&#305; deneme hakk&#305;<select id="limit"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="10">10</option><option value="0" selected>S&#305;n&#305;rs&#305;z</option></select></label><p><button id="create" disabled>Oda kur</button></p>
+  <p><button id="resume" hidden>Oyuna d&#246;n</button> <button id="quitLobby" class="subtle" hidden>Odadan çık</button> <button id="closeLobby" class="subtle" hidden>Odayı kapat</button></p><label>Tur s&#252;resi<select id="duration"><option value="10">10 saniye</option><option value="15">15 saniye</option><option value="20" selected>20 saniye</option><option value="30">30 saniye</option><option value="45">45 saniye</option><option value="60">60 saniye</option></select></label><label>Ki&#351;i ba&#351;&#305; deneme hakk&#305;<select id="limit"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="10">10</option><option value="0" selected>S&#305;n&#305;rs&#305;z</option></select></label><p><button id="create" disabled>Oda kur</button></p>
   <p><label>Bot zorlu&#287;u<select id="botLevel"><option value="easy">Kolay</option><option value="normal" selected>Orta</option><option value="hard">Zor</option></select></label><button id="botStart" disabled>Botla oyna</button></p><h2 id="roomsTitle">Aktif odalar</h2><div id="roomList"></div><form id="join" hidden>
     <label>Oda kodu <input id="code" maxlength="6" autocomplete="off" autocapitalize="characters" required placeholder="&#214;rn. ABC123"></label>
     <button id="joinButton" class="subtle" disabled>Odaya gir</button>
@@ -63,7 +63,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
     <button id="send">G&#246;nder</button>
   </form>
   <p id="settings"></p><p id="attempts"></p><p id="total"></p><div id="playerCard" hidden></div><div id="valueResult" hidden></div><p id="answers"></p><button id="continue" hidden>Devam et</button><button id="rematch" hidden>Tekrar oyna</button><p><button id="leave" class="subtle">Lobiye d&#246;n</button></p>
-<p><button id="resetTeams" class="subtle">Takımları sıfırlama teklifi gönder</button></p><p id="resetStatus"></p><button id="rejectReset" hidden>Reddet</button><section id="chatPanel"><h2>Oda sohbeti</h2><div id="chatLog" role="log"></div><form id="chatForm"><input id="chatText" maxlength="200" placeholder="Mesaj yaz" required><button>Gonder</button></form></section></section>
+<p><button id="quitGame" class="subtle">Odadan çık</button> <button id="closeGame" class="subtle" hidden>Odayı kapat</button></p><p><button id="resetTeams" class="subtle">Takımları sıfırlama teklifi gönder</button></p><p id="resetStatus"></p><button id="rejectReset" hidden>Reddet</button><section id="chatPanel"><h2>Oda sohbeti</h2><div id="chatLog" role="log"></div><form id="chatForm"><input id="chatText" maxlength="200" placeholder="Mesaj yaz" required><button>Gonder</button></form></section></section>
 <p id="notice" role="status">Ba&#287;lan&#305;yor&#8230;</p>
 </main>
 <script type="module">
@@ -103,13 +103,13 @@ function forgetRoom(){localStorage.removeItem(savedRoomKey());sessionStorage.rem
 async function refreshResume(){
  if(!uid||resumeBusy)return;
  if(bot && Date.now()-bot.lastAction>=IDLE_MS)bot=null;
- if(bot){show('resume',true);return;}
- const saved=savedRoom(); if(!saved){show('resume',false);return;}
+ if(bot){show('resume',true);show('quitLobby',true);show('closeLobby',true);return;}
+ const saved=savedRoom(); if(!saved){show('resume',false);show('quitLobby',false);show('closeLobby',false);return;}
  resumeBusy=true;
  try{const target=path('rooms/'+saved);const r=(await get(target)).val();
  if(savedRoom()!==saved)return;
- if(!r||![r.a,r.b].includes(uid)||expiredRoom(r)){forgetRoom();show('resume',false);if(r&&expiredRoom(r)&&r.phase!=='closed')await closeIdle(target);}
- else show('resume',true);
+ if(!r||![r.a,r.b].includes(uid)||expiredRoom(r)){forgetRoom();show('resume',false);show('quitLobby',false);show('closeLobby',false);if(r&&expiredRoom(r)&&r.phase!=='closed')await closeIdle(target);}
+ else {show('resume',true);show('quitLobby',true);show('closeLobby',r.a===uid);}
  }catch(e){/* retain saved room on temporary network failure */}finally{resumeBusy=false;}
 }
 async function closeIdle(target){return changeRoom(r=>r&&r.phase!=='closed'&&expiredRoom(r)?{...r,phase:'closed'}:undefined,target,false,true);}
@@ -173,6 +173,7 @@ function listen(roomCode) {
       say('Odaya ula\u015f\u0131lamad\u0131.');
       return;
     }
+    if(next.phase==='closed'){finishExit(true);return;}
     if(expiredRoom(next)){const target=roomRef();forgetRoom();leaveRoom();say('Oda 3 dakika hareketsizlik nedeniyle kapandi.');if(next.phase!=='closed')void closeIdle(target).catch(()=>{});return;}
     const key = next.n + ':' + next.phase;
     if (key !== phaseKey) {
@@ -258,7 +259,7 @@ byId('join').onsubmit = event => {
   });
 };
 
-byId('leave').onclick = leaveRoom;
+byId('leave').onclick = ()=>{show('game',false);show('lobby',true);say('');void refreshResume();};
 byId('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(code); say('Oda kodu kopyaland\u0131.'); }
   catch { say('Oda kodu ' + code); }
@@ -363,9 +364,12 @@ async function advance() {
 }
 
 function render() {
+  show('closeGame',!!bot||room?.a===uid);
+  if(room?.phase==='closed'){finishExit(true);return;}
   if(bot?.mode==='value'){renderValueBot();return;}
   if (bot) { if(Date.now()-bot.lastAction>=IDLE_MS){bot=null;leaveRoom();say('Bot maci zaman asimina ugradi.');return;} if(!byId('game').hidden)renderBot(); return; }
   if (!room) return;
+  if(byId('game').hidden)return;
   if(room.mode==='value'&&!expiredRoom(room)){renderValue();return;}
   show('valueForm',false);show('playerCard',false);show('valueResult',false);
   if(expiredRoom(room)){const target=roomRef();forgetRoom();leaveRoom();say('Oda 3 dakika hareketsizlik nedeniyle kapandi.');void closeIdle(target).catch(()=>{});return;}
@@ -560,7 +564,14 @@ const validationMessages={league:['Önce bir lig seç.','Choose a league first.'
 for(const form of document.querySelectorAll('form')){form.noValidate=true;form.addEventListener('submit',e=>{const invalid=[...form.elements].find(x=>x.willValidate&&!x.validity.valid);if(!invalid)return;e.preventDefault();e.stopImmediatePropagation();const row=validationMessages[invalid.id]||['Geçerli bir değer gir.','Enter a valid value.','Entrez une valeur valide.','Inserisci un valore valido.','Gib einen gültigen Wert ein.'];let msg=form.querySelector('.custom-validation');if(!msg){msg=document.createElement('p');msg.className='custom-validation';msg.setAttribute('role','alert');msg.style.color='#ffb4ab';form.append(msg);}msg.textContent=row[langs.indexOf(lang)]||row[0];invalid.focus();},true);for(const event of ['input','change'])form.addEventListener(event,()=>form.querySelector('.custom-validation')?.remove());}
 updateAbout();document.addEventListener('change',()=>{updateAbout();document.querySelectorAll('.custom-validation').forEach(x=>x.remove());});
 
+
+translations.push(['Odadan çık','Leave room','Quitter la salle','Esci dalla stanza','Raum verlassen'],['Odayı kapat','Close room','Fermer la salle','Chiudi stanza','Raum schließen'],['Odadan çıkmak istiyor musun?','Leave this room?','Quitter cette salle ?','Uscire dalla stanza?','Dieses Raum verlassen?'],['Oda herkes için kapatılsın mı?','Close the room for everyone?','Fermer le salon pour tous ?','Chiudere la stanza per tutti?','Raum für alle schließen?'],['Oyun kapatılamadı. Tekrar dene.','Could not close the game. Try again.','Impossible de fermer la partie. Réessayez.','Impossibile chiudere la partita. Riprova.','Spiel konnte nicht geschlossen werden. Versuche es erneut.']);
+function finishExit(home){bot=null;forgetRoom();leaveRoom();show('resume',false);show('quitLobby',false);show('closeLobby',false);show('lobby',!home);show('home',home);}
+let exitBusy=false;
+async function exitGame(close){if(exitBusy)return;if(!confirm(tr(close?'Oda herkes için kapatılsın mı?':'Odadan çıkmak istiyor musun?')))return;exitBusy=true;try{if(bot){finishExit(close);return;}const id=code||savedRoom();if(!id){finishExit(close);return;}const target=path('rooms/'+id);const result=await changeRoom(r=>r&&[r.a,r.b].includes(uid)&&(!close||r.a===uid)&&r.phase!=='closed'?{...r,phase:'closed',closedBy:uid}:undefined,target,false,true);if(!result.committed&&result.snapshot.val()?.phase!=='closed')throw Error('close');finishExit(close);}catch(e){say(tr('Oyun kapatılamadı. Tekrar dene.'));}finally{exitBusy=false;}}
+for(const id of ['quitLobby','quitGame'])byId(id).onclick=()=>exitGame(false);
+for(const id of ['closeLobby','closeGame'])byId(id).onclick=()=>exitGame(true);
+
 init().catch(error => say('Ba\u011flant\u0131 kurulamad\u0131: ' + error.message));
 </script>
 </body>
-</html>
