@@ -32,9 +32,9 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 #playerCard:not([hidden]){display:flex;align-items:center;justify-content:center;gap:14px;margin:14px 0}#playerCard img{width:100px;height:125px;object-fit:contain;border-radius:12px;background:#263b32}#valueResult:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}#valueResult>div{padding:14px;border:1px solid #718779;border-radius:12px;text-align:center}#valueResult>div:first-child{grid-column:1/-1;border:2px solid #80c990}#valueResult strong{display:block;font-size:clamp(24px,5vw,38px);margin:6px 0;overflow-wrap:anywhere}#valueResult small{display:block} </style>
 </head>
 <body>
-<main>
+<main><div id="accountBar" hidden style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap"><button id="loginBtn" class="subtle">Giriş yap</button><button id="registerBtn">Kaydol</button><button id="logoutBtn" hidden class="subtle">Çıkış yap</button></div><p id="quotaText" hidden style="text-align:right" aria-live="polite"></p><section id="accountPanel" hidden><h2 id="accountTitle"></h2><label><span id="emailLabel">E-posta</span><input id="accountEmail" type="email" autocomplete="email"></label><label><span id="passwordLabel">Şifre</span><input id="accountPassword" type="password" autocomplete="current-password"></label><button id="accountSubmit">Giriş yap</button><button id="googleBtn" class="subtle">Google ile giriş yap</button><button id="resetPassword" class="subtle">Şifremi unuttum</button><button id="accountCancel" class="subtle">İptal</button><p id="accountStatus" role="status"></p></section>
 <header class="pitch"><h1>3-2-1 <span>FUTBOL</span></h1></header><nav><label>Language <select id="language"><option value="tr">Türkçe</option><option value="en">English</option><option value="fr">Français</option><option value="it">Italiano</option><option value="de">Deutsch</option></select></label></nav>
-<section id="home"><h2>Oyun modu seç</h2><button id="commonMode" class="mode">Ortak futbolcu</button><button id="valueMode" class="mode subtle">Piyasa değeri</button><button id="playHome">Oyna</button><details><summary>Oyun hakkında</summary><div id="aboutDetails" style="line-height:1.6"></div></details></section>
+<section id="entry" style="display:grid;gap:12px;margin:20px 0"><button id="entryLogin">Giriş yap</button><button id="entryRegister">Kaydol</button><button id="entryGuest" class="subtle">Giriş yapmadan oyna</button></section><section id="home" hidden><h2>Oyun modu seç</h2><button id="commonMode" class="mode">Ortak futbolcu</button><button id="valueMode" class="mode subtle">Piyasa değeri</button><button id="playHome">Oyna</button><details><summary>Oyun hakkında</summary><div id="aboutDetails" style="line-height:1.6"></div></details></section>
 <section id="lobby" hidden><button id="backHome" class="subtle">Ana menü</button>
   <label>Kullan&#305;c&#305; ad&#305;n <input id="nickname" maxlength="24" autocomplete="nickname" required></label>
   <p><button id="resume" hidden>Oyuna d&#246;n</button> <button id="quitLobby" class="subtle" hidden>Odadan çık</button> <button id="closeLobby" class="subtle" hidden>Odayı kapat</button></p><label>Tur s&#252;resi<select id="duration"><option value="10">10 saniye</option><option value="15">15 saniye</option><option value="20" selected>20 saniye</option><option value="30">30 saniye</option><option value="45">45 saniye</option><option value="60">60 saniye</option></select></label><label>Ki&#351;i ba&#351;&#305; deneme hakk&#305;<select id="limit"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="10">10</option><option value="0" selected>S&#305;n&#305;rs&#305;z</option></select></label><p><button id="create" disabled>Oda kur</button></p>
@@ -68,7 +68,7 @@ form{display:grid;gap:12px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:
 </main>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
-import { getAuth, signInAnonymously } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import { getAuth, setPersistence, browserLocalPersistence, signInAnonymously, signInWithEmailAndPassword, linkWithCredential, EmailAuthProvider, GoogleAuthProvider, signInWithPopup, linkWithPopup, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import { getDatabase, ref, get, set, onValue, runTransaction, serverTimestamp, query, orderByChild, equalTo } from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js';
 
 const firebaseConfig = {
@@ -218,7 +218,7 @@ async function enter(operation) {
   entering = true;
   byId('create').disabled = byId('joinButton').disabled = true;
   say('');
-  try { await operation(name); }
+  try { if(!await useQuota())return; await operation(name); }
   catch (error) { say(forbidden(error) ? 'Firebase eri\u015fim izni vermedi. Oda kurallar\u0131n\u0131 kontrol et.' : 'Oda a\u00e7\u0131lamad\u0131: ' + error.message); }
   finally {
     entering = false;
@@ -329,7 +329,7 @@ async function loadPicks() {
       pairAnswers = (await get(path('catalog/answers/'+pair))).val() || {};
       if(code!==targetCode || room?.n!==epoch)return;
       revealed = teams[left.val()] + ' \u00d7 ' + teams[right.val()];
-      await changeRoom(r=>r?.n===epoch && ['play','result','same','empty'].includes(r.phase) && (!used(r)[left.val()] || !used(r)[right.val()]) ? {...r,usedTeams:{...used(r),[left.val()]:true,[right.val()]:true}}:undefined, path('rooms/'+targetCode),false);
+      await changeRoom(r=>left.val()!==right.val() && r?.n===epoch && ['play','result','same','empty'].includes(r.phase) && (!used(r)[left.val()] || !used(r)[right.val()]) ? {...r,usedTeams:{...used(r),[left.val()]:true,[right.val()]:true}}:undefined, path('rooms/'+targetCode),false);
     }
   } catch (error) {
     if (!forbidden(error) && code === targetCode) say('Tak\u0131mlar y\u00fcklenemedi. Yeniden deneniyor.');
@@ -354,7 +354,7 @@ async function advance() {
       await attempt(state => ({ ...state,phase:'result',end:serverTimestamp() }));
     } else {
       const picks=await Promise.all(['a','b'].map(slot=>get(pickRef(code,observed.n,slot))));
-      const consumed={...used(observed)};for(const p of picks)if(p.exists())consumed[p.val()]=true;
+      const consumed={...used(observed)};if(picks.every(p=>p.exists()) && picks[0].val()!==picks[1].val())for(const p of picks)consumed[p.val()]=true;
       await attempt(state => ({ ...state,usedTeams:Math.max(state.x,state.y)>=3?{}:{...used(state),...consumed},resetOffer:'',n:state.n+1,round:Math.max(state.x,state.y)>=3?1:state.round+(state.phase==='result'?1:0), x:Math.max(state.x,state.y)>=3?0:state.x,y:Math.max(state.x,state.y)>=3?0:state.y,nextA:false,nextB:false,phase:'select',
         triesA:0,triesB:0,t:0,end:0,winner:'',answer:'',readyA:false,readyB:false }));
     }
@@ -418,11 +418,12 @@ function render() {
 const common = new Set('silva santos souza sousa costa pereira rodrigues garcia gonzalez lopez martinez fernandez rodriguez yilmaz kaya demir celik yildiz aksoy ozturk arslan akkaya smith jones brown'.split(' '));
 function near(a,b){if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;if(a.length===b.length){const dif=[];for(let i=0;i<a.length;i++)if(a[i]!==b[i])dif.push(i);return dif.length===1||(dif.length===2&&dif[1]===dif[0]+1&&a[dif[0]]===b[dif[1]]&&a[dif[1]]===b[dif[0]]);}if(a.length>b.length)[a,b]=[b,a];let i=0;while(i<a.length&&a[i]===b[i])i++;return a.slice(i)===b.slice(i+1);}
 function matchAnswer(q,answers){if(!q||!answers)return null;const valid=Object.keys(answers).filter(k=>!common.has(k));if(common.has(q))return null;if(valid.includes(q))return q;const hits=valid.filter(k=>k.length>=4&&near(q,k));return new Set(hits.map(k=>answers[k])).size===1?hits[0]:null;}
-for(const id of ['continue','rematch'])byId(id).onclick=()=>bot ? (bot.mode==='value'?nextValueBot():botNext()) : changeRoom(r=>r&&['result','same','empty'].includes(r.phase)?{...r,[seat(r)==='a'?'nextA':'nextB']:true}:undefined).catch(e=>say(e.message));
+for(const id of ['continue','rematch'])byId(id).onclick=async()=>{if(id==='rematch'&&!await useQuota())return;return bot ? (bot.mode==='value'?nextValueBot():botNext()) : changeRoom(r=>r&&['result','same','empty'].includes(r.phase)?{...r,[seat(r)==='a'?'nextA':'nextB']:true}:undefined).catch(e=>say(e.message));};
 
 let bot=null, botCatalog=null;
 const randomItem = a => a[Math.floor(Math.random()*a.length)];
 byId('botStart').onclick=async()=>{
+ if(!await useQuota())return;
  if(selectedMode==='value')return startValueBot();
   accountName=byId('nickname').value.trim(); if(accountName.length<2){say('En az 2 karakterli bir ad yaz.');return;} localStorage.setItem('f321-name',accountName);
   const button=byId('botStart'); button.disabled=true; say('Bot hazirlaniyor...');
@@ -486,7 +487,7 @@ function renderBot(){show('playerCard',false);show('valueResult',false);
 }
 
 async function init(){
- const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getDatabase(app);await auth.authStateReady();
+ const app=initializeApp(firebaseConfig);auth=getAuth(app);db=getDatabase(app);await auth.authStateReady();await setPersistence(auth,browserLocalPersistence);
  if(!auth.currentUser) await signInAnonymously(auth);
  uid=auth.currentUser.uid; accountName=localStorage.getItem('f321-name') || '';
   onValue(ref(db,'.info/serverTimeOffset'),snapshot => { offset = snapshot.val() || 0; });
@@ -512,6 +513,8 @@ async function init(){
   byId('create').disabled = byId('joinButton').disabled = false;
   byId('botStart').disabled=false;
   refreshResume();
+  refreshAccount();
+  if(!auth.currentUser.isAnonymous) enterMenu();
   onValue(query(path("rooms"),orderByChild("b"),equalTo("")),snap=>{openRooms=snap.val()||{};drawRooms();},()=>{byId("roomList").textContent=tr("Oda listesi açılamadı");});
   setInterval(()=>{render();localize();},150);
   setInterval(drawRooms,3000);
@@ -572,6 +575,30 @@ async function exitGame(close){if(exitBusy)return;if(!confirm(tr(close?'Oda herk
 for(const id of ['quitLobby','quitGame'])byId(id).onclick=()=>exitGame(false);
 for(const id of ['closeLobby','closeGame'])byId(id).onclick=()=>exitGame(true);
 
+
+const accountWords={login:['Giriş yap','Sign in','Connexion','Accedi','Anmelden'],register:['Kaydol','Register','Inscription','Registrati','Registrieren'],logout:['Çıkış yap','Sign out','Déconnexion','Esci','Abmelden'],email:['E-posta','Email','E-mail','Email','E-Mail'],password:['Şifre','Password','Mot de passe','Password','Passwort'],google:['Google ile giriş yap','Sign in with Google','Connexion Google','Accedi con Google','Mit Google anmelden'],reset:['Şifremi unuttum','Forgot password','Mot de passe oublié','Password dimenticata','Passwort vergessen'],cancel:['İptal','Cancel','Annuler','Annulla','Abbrechen'],limit:['Günlük 5 maç hakkın bitti. Giriş yap veya yarın tekrar dene.','Daily limit reached. Sign in or try tomorrow.','Limite quotidienne atteinte. Connectez-vous ou revenez demain.','Limite giornaliero raggiunto. Accedi o riprova domani.','Tageslimit erreicht. Melde dich an oder versuche es morgen.'],busy:['Önce odadan çık.','Leave the room first.','Quittez la salle.','Esci dalla stanza.','Verlasse zuerst den Raum.'],sent:['Şifre sıfırlama e-postası gönderildi.','Password reset email sent.','E-mail de réinitialisation envoyé.','Email di ripristino inviata.','E-Mail zum Zurücksetzen gesendet.']};
+const aw=k=>accountWords[k][langs.indexOf(lang)]||accountWords[k][0];
+let accountMode='login', quotaBusy=false;
+const dayKey=()=>String(Math.floor((Date.now()+offset)/86400000));
+const quotaRef=()=>path('guestUsage/'+uid+'/'+dayKey());
+accountWords.guest=['Giriş yapmadan oyna','Play as guest','Jouer sans compte','Gioca senza account','Ohne Anmeldung spielen'];
+function enterMenu(){show('entry',false);show('accountPanel',false);show('accountBar',true);show('quotaText',true);show('home',true);}
+byId('entryLogin').onclick=()=>openAccount('login');byId('entryRegister').onclick=()=>openAccount('register');byId('entryGuest').onclick=()=>{if(auth?.currentUser)enterMenu();};
+function accountLabels(){for(const [id,k] of Object.entries({entryLogin:'login',entryRegister:'register',entryGuest:'guest',loginBtn:'login',registerBtn:'register',logoutBtn:'logout',emailLabel:'email',passwordLabel:'password',googleBtn:'google',resetPassword:'reset',accountCancel:'cancel'}))byId(id).textContent=aw(k);byId('accountTitle').textContent=byId('accountSubmit').textContent=aw(accountMode);}
+async function refreshAccount(){accountLabels();if(!auth?.currentUser)return;const guest=auth.currentUser.isAnonymous;show('loginBtn',guest);show('registerBtn',guest);show('logoutBtn',!guest);try{const n=guest?Number((await get(quotaRef())).val()||0):0;byId('quotaText').textContent=guest?valueText('Bugünkü maç hakkı: ','Matches left today: ','Matchs restants : ','Partite rimaste: ','Spiele heute übrig: ')+Math.max(0,5-n):valueText('Sınırsız maç','Unlimited matches','Matchs illimités','Partite illimitate','Unbegrenzte Spiele');}catch(e){byId('quotaText').textContent='';}}
+async function useQuota(){if(!auth?.currentUser||quotaBusy)return false;if(!auth.currentUser.isAnonymous)return true;quotaBusy=true;try{const r=await runTransaction(quotaRef(),n=>(n||0)<5?(n||0)+1:undefined);if(!r.committed){say(aw('limit'));return false;}return true;}catch(e){say(e.message);return false;}finally{quotaBusy=false;void refreshAccount();}}
+function accountAllowed(){if(bot||code||savedRoom()){say(aw('busy'));return false;}return true;}
+function openAccount(mode){if(!auth?.currentUser||(!byId('entry').hidden?false:!accountAllowed()))return;accountMode=mode;accountLabels();show('accountPanel',true);byId('accountPassword').value='';byId('accountStatus').textContent='';}
+byId('loginBtn').onclick=()=>openAccount('login');byId('registerBtn').onclick=()=>openAccount('register');byId('accountCancel').onclick=()=>show('accountPanel',false);
+async function accountAction(fn){if(!byId('entry').hidden?false:!accountAllowed())return;const buttons=['accountSubmit','googleBtn','resetPassword','logoutBtn'];buttons.forEach(id=>byId(id).disabled=true);try{await fn();}catch(e){byId('accountStatus').textContent=e.message;say(e.message);}finally{byId('accountPassword').value='';buttons.forEach(id=>byId(id).disabled=false);}}
+byId('accountSubmit').onclick=()=>accountAction(async()=>{const email=byId('accountEmail').value.trim(),pw=byId('accountPassword').value;if(accountMode==='register')await linkWithCredential(auth.currentUser,EmailAuthProvider.credential(email,pw));else await signInWithEmailAndPassword(auth,email,pw);location.reload();});
+byId('googleBtn').onclick=()=>accountAction(async()=>{const provider=new GoogleAuthProvider();try{await linkWithPopup(auth.currentUser,provider);}catch(e){if(e.code==='auth/credential-already-in-use')await signInWithPopup(auth,provider);else throw e;}location.reload();});
+byId('resetPassword').onclick=()=>accountAction(async()=>{await sendPasswordResetEmail(auth,byId('accountEmail').value.trim());byId('accountStatus').textContent=aw('sent');});
+byId('logoutBtn').onclick=()=>accountAction(async()=>{await signOut(auth);location.reload();});
+byId('language').addEventListener('change',()=>void refreshAccount());
+
+accountLabels();
 init().catch(error => say('Ba\u011flant\u0131 kurulamad\u0131: ' + error.message));
 </script>
 </body>
+</html>
