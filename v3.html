@@ -606,6 +606,12 @@ const v10t=(...a)=>a[langs.indexOf(lang)]||a[0];
 const v10base=()=>ref(db,'f321v10/economy');
 const v10own=()=>ref(db,'f321v10/economy/'+uid);
 const v10initial=name=>({name: String(name||'').trim().slice(0,24).replace(/@.*/, '')||'Player-'+uid.slice(0,6),balance:0,points:0,wins:0,losses:0});
+async function v10transaction(edit){
+ const target=v10own();
+ const initial=(await get(target)).val();
+ if(!initial)throw Error('Hesap verisi bulunamadı.');
+ return runTransaction(target,p=>edit(p??initial),{applyLocally:false});
+}
 async function v10call(action,args={}){
  if(!auth?.currentUser||auth.currentUser.isAnonymous)throw Error('Sign in first');
  if(action==='get')return (await get(ref(db,'f321v10/economy/'+args.uid))).val();
@@ -615,10 +621,10 @@ async function v10call(action,args={}){
  const r=(await get(path('rooms/'+args.room))).val();if(!r||![r.a,r.b].includes(uid)||!r.b||r.a===r.b||r.n!==args.round||r.phase!=='result'||Math.max(r.x,r.y)!==3||Math.min(r.x,r.y)<0||Math.min(r.x,r.y)>=3)throw Error('Match not finished');
  await v10call('profile',{name:r.a===uid?r.nameA:r.nameB});
  const key=args.room+'_'+r.n,win=(r.x===3?r.a:r.b)===uid,mode=r.mode==='value'?'value':'common',reward=win?25:0;
- const result=await runTransaction(v10own(),p=>{if(!p||p.claims?.[key])return;const stat=win?'wins':'losses';p.claims={...p.claims,[key]:true};p.balance+=reward;p.points+=reward;p[stat]=(p[stat]||0)+1;p[mode]={...p[mode],[stat]:(p[mode]?.[stat]||0)+1};p.streak=win?(p.streak||0)+1:0;p.best=Math.max(p.best||0,p.streak);p.last={kind:'claim',room:args.room,round:r.n,key};return p;});return {ok:true,credited:result.committed};
+ const result=await v10transaction(p=>{if(!p||p.claims?.[key])return;const stat=win?'wins':'losses';p.claims={...p.claims,[key]:true};p.balance=Number(p.balance)+reward;p.points=Number(p.points)+reward;p[stat]=(p[stat]||0)+1;p[mode]={...p[mode],[stat]:(p[mode]?.[stat]||0)+1};p.streak=win?(p.streak||0)+1:0;p.best=Math.max(p.best||0,p.streak);p.last={kind:'claim',room:args.room,round:r.n,key};return p;});return {ok:true,credited:result.committed};
  }
  const i=v10items[args.id];if(!i||!['buy','equip'].includes(action))throw Error('Unknown item');
- const result=await runTransaction(v10own(),p=>{if(!p)return;if(action==='buy'){if(p.owned?.[args.id]||p.balance<i.price)return;p.balance-=i.price;p.owned={...p.owned,[args.id]:true};}else{if(!p.owned?.[args.id])return;p.equipped={...p.equipped,[i.type]:args.id};}p.last={kind:action,id:args.id};return p;});if(!result.committed)throw Error('Insufficient tokens or item unavailable');return {ok:true};
+ const result=await v10transaction(p=>{if(!p)return;if(action==='buy'){if(p.owned?.[args.id]||p.balance<i.price)return;p.balance=Number(p.balance)-i.price;p.owned={...p.owned,[args.id]:true};}else{if(!p.owned?.[args.id])return;p.equipped={...p.equipped,[i.type]:args.id};}p.last={kind:action,id:args.id};return p;});if(!result.committed){const latest=result.snapshot.val();if(!latest)throw Error('Hesap verisi bulunamadı.');if(action==='buy'&&latest.owned?.[args.id])throw Error('Bu ürün zaten koleksiyonunda.');if(action==='buy'&&Number(latest.balance)<i.price)throw Error('Yetersiz token.');throw Error('İşlem iptal edildi. Tekrar dene.');}return {ok:true};
 }
 const v10el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;};
 function v10avatar(id,mini=false){const item=v10items[id],e=v10el('span',null,'v10avatar'+(mini?' v10mini':''));if(!item){e.style.background='#e5e7eb';e.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true" style="width:100%;height:100%;display:block"><circle cx="50" cy="35" r="18" fill="#9ca3af"/><path d="M12 100V89a38 38 0 0 1 76 0v11Z" fill="#9ca3af"/></svg>';return e;}e.style.background=`linear-gradient(to bottom,${item.a||'#263b2e'} 50%,${item.b||item.a||'#263b2e'} 50%)`;if(item.image){const img=document.createElement('img');img.src=item.image;img.alt=item.name;img.onerror=()=>{if(item.fallback&&!img.dataset.retried){img.dataset.retried='1';img.src=item.fallback;return;}img.remove();e.textContent=item.name;e.style.fontSize='10px';e.style.color='inherit';e.style.background='transparent';};if(item.type==='logo'){e.style.background='transparent';e.style.borderRadius='0';img.style.background='transparent';img.style.borderRadius='0';img.style.padding='0';img.style.width='94%';img.style.height='94%';img.style.objectFit='contain';img.style.filter='drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff)';}e.append(img);}else if(item.type==='shirt'){e.textContent='👕';}else if(item.type==='flag')e.textContent=item.name;return e;}
@@ -634,7 +640,7 @@ async function v10botclaim(b){
  if(!auth?.currentUser||auth.currentUser.isAnonymous||b.phase!=='result'||Math.max(b.x,b.y)!==3||!b.rewardId)return;
  const key=b.rewardId;if(v10claimed.has(key))return;v10claimed.add(key);
  const win=b.x===3,mode=b.mode==='value'?'value':'common',level=['easy','normal','hard'].includes(b.level)?b.level:'normal',reward=win?({easy:1,normal:5,hard:10}[level]):0;
- try{await v10call('profile',{name:b.nameA||accountName});await runTransaction(v10own(),p=>{if(!p||p.claims?.[key])return;const stat=win?'wins':'losses';p.claims={...p.claims,[key]:true};p.balance+=reward;p.points+=reward;p[stat]=(p[stat]||0)+1;p[mode]={...p[mode],[stat]:(p[mode]?.[stat]||0)+1};p.streak=win?(p.streak||0)+1:0;p.best=Math.max(p.best||0,p.streak);p.last={kind:'bot',key,win,level};return p;});}catch(e){v10claimed.delete(key);say(e.message);}
+ try{await v10call('profile',{name:b.nameA||accountName});await v10transaction(p=>{if(!p||p.claims?.[key])return;const stat=win?'wins':'losses';p.claims={...p.claims,[key]:true};p.balance=Number(p.balance)+reward;p.points=Number(p.points)+reward;p[stat]=(p[stat]||0)+1;p[mode]={...p[mode],[stat]:(p[mode]?.[stat]||0)+1};p.streak=win?(p.streak||0)+1:0;p.best=Math.max(p.best||0,p.streak);p.last={kind:'bot',key,win,level};return p;});}catch(e){v10claimed.delete(key);say(e.message);}
 }
 async function v10claim(r,id){if(!auth?.currentUser||auth.currentUser.isAnonymous||r.phase!=='result'||Math.max(r.x,r.y)!==3)return;const key=id+':'+r.n;if(v10claimed.has(key))return;v10claimed.add(key);try{await v10call('claim',{room:id,round:r.n});}catch(e){v10claimed.delete(key);say(e.message);}}
 async function v10badges(r){for(const [id,el] of [[uid,'myName'],[r.a===uid?r.b:r.a,'otherName']]){if(!id)continue;try{if(!(id in v10cache))v10cache[id]=await v10call('get',{uid:id});const p=v10cache[id];const node=byId(el);if(p?.equipped?.logo&&!node.querySelector('.v10avatar'))node.prepend(v10avatar(p.equipped.logo,true));}catch{}}}
